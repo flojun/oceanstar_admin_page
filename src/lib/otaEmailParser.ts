@@ -65,6 +65,18 @@ export const OTA_LABEL: Record<OtaPlatform, string> = {
  *   "Conversation with Peter N about Viator booking BR-…"
  */
 /**
+ * 플랫폼 쪽에서 **확정 처리를 해달라고 조르는** 메일인가.
+ *
+ * 클룩은 예약을 받아 두고 파트너가 확정 처리를 안 하면 독촉 메일을 보내고,
+ * 끝내 안 하면 예약이 취소될 수 있다. 본문에 예약 데이터가 없어 파서는 못 읽지만
+ * **사람이 클룩 사이트에 들어가서 눌러야 하는 일**이라 따로 알린다.
+ *   "필수 조치: 예약확정 요청 안내 (예약번호: YCP048073)"
+ */
+export function isConfirmRequestSubject(subject: string): boolean {
+    return /필수\s*조치|예약확정\s*요청/.test(subject || '');
+}
+
+/**
  * 제목에 박혀 있는 예약번호. 본문을 못 읽는 메일에서도 어느 예약 이야기인지는 알 수 있다.
  *   "필수 조치: 예약확정 요청 안내 (예약번호: YCP048073)"   ← 클룩 독촉 메일
  *   "Amended Booking: Mon, Sep 28, 2026 (#BR-1450906377)"

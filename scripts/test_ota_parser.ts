@@ -6,7 +6,7 @@
  *    (파싱 실패 시 메일을 읽음 처리하지 않으므로 데이터가 망가지지는 않는다)
  */
 import assert from 'node:assert';
-import { parseOtaEmail, isCustomerMessageSubject, orderIdFromSubject } from '../src/lib/otaEmailParser.ts';
+import { parseOtaEmail, isCustomerMessageSubject, isConfirmRequestSubject, orderIdFromSubject } from '../src/lib/otaEmailParser.ts';
 
 const row = (label: string, value: string) => `<tr><td>${label}:</td><td>${value}</td></tr>`;
 
@@ -754,4 +754,20 @@ for (const [subject, expected] of [
     ['You have a message about a booking', undefined],
 ] as const) {
     assert.equal(orderIdFromSubject(subject), expected, `제목 파싱: ${subject}`);
+}
+
+// ---------------------------------------------------------------- 확정 처리 독촉
+// 플랫폼에 들어가서 사람이 눌러야 하는 일. 못 읽은 메일로 묻히면 예약이 취소될 수 있다.
+for (const subject of [
+    '필수 조치: 예약확정 요청 안내 (예약번호: YCP048073)',
+    '[Klook] 필수조치: 예약확정 요청 안내',
+]) {
+    assert.ok(isConfirmRequestSubject(subject), `확정 독촉으로 봐야 함: ${subject}`);
+}
+for (const subject of [
+    '클룩 예약 요청',
+    'You have a message about a booking',
+    'Booking - S257755 - GYGLMRNQ4HWM',
+]) {
+    assert.ok(!isConfirmRequestSubject(subject), `확정 독촉이 아님: ${subject}`);
 }

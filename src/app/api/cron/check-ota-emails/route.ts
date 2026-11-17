@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
-import { parseOtaEmail, isCustomerMessageSubject, orderIdFromSubject, OTA_FROM, OTA_LABEL, OTA_SUBJECT, type OtaPlatform, type OtaBooking } from '@/lib/otaEmailParser';
+import { parseOtaEmail, isCustomerMessageSubject, isConfirmRequestSubject, orderIdFromSubject, OTA_FROM, OTA_LABEL, OTA_SUBJECT, type OtaPlatform, type OtaBooking } from '@/lib/otaEmailParser';
 import { isUrgentTourDate } from '@/lib/reservationUrgency';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { getHawaiiDateStr } from '@/lib/timeUtils';
@@ -103,8 +103,28 @@ export async function GET(request: Request) {
                                     // 클룩 "필수 조치: 예약확정 요청 안내" 처럼 예약 데이터가 없는 독촉 메일이
                                     // 멀쩡히 들어온 예약을 두고 울리면 알림이 무뎌진다.
                                     const subjectOrderId = orderIdFromSubject(msg.subject);
-                                    const alreadyHave = subjectOrderId ? await reservationExists(subjectOrderId) : false;
-                                    if (alreadyHave) {
+                                    const known = subjectOrderId ? await findByOrderId(subjectOrderId) : null;
+
+                                    // 확정 처리 독촉은 사람이 플랫폼에 들어가 눌러야 하는 일이다. 따로 알린다.
+                                    if (isConfirmRequestSubject(msg.subject)) {
+                                        const sent = await sendDiscordUrgentAlert({
+                                            title: `⏰ [확정처리 요청] ${OTA_LABEL[platform]} 사이트에서 확정 처리해주세요`,
+                                            customerName: known?.name || '(DB 에 없는 예약번호)',
+                                            tourDate: known?.tour_date || '',
+                                            option: known?.option || '',
+                                            pax: known?.pax || undefined,
+                                            source: OTA_LABEL[platform],
+                                            orderNumber: subjectOrderId,
+                                            pickupLocation: known?.pickup_location || undefined,
+                                            detail: known
+                                                ? `우리 DB 는 '${known.status}'. 플랫폼에서 확정 처리하지 않으면 예약이 취소될 수 있습니다.`
+                                                : '이 예약번호가 우리 DB 에 없습니다. 메일함과 플랫폼을 같이 확인해주세요.',
+                                        });
+                                        if (sent) alertsSent++;
+                                        continue;
+                                    }
+
+                                    if (known) {
                                         console.log(`[OTA Cron] 못 읽었지만 예약은 있음(알림 생략): ${msg.subject}`);
                                         continue;
                                     }
@@ -217,11 +237,13 @@ async function findTarget(b: OtaBooking): Promise<Target | null> {
     return (byName as Target) ?? null;
 }
 
-/** 그 예약번호가 이미 DB 에 있는가. 못 읽은 메일로 헛알림을 보내지 않으려고 본다. */
-async function reservationExists(orderId: string): Promise<boolean> {
+/** 그 예약번호의 행. 못 읽은 메일로 헛알림을 보내지 않고, 알릴 때는 아는 내용을 같이 싣는다. */
+async function findByOrderId(orderId: string) {
     const { data } = await supabaseServer
-        .from('reservations').select('id').eq('order_id', orderId).maybeSingle();
-    return !!data;
+        .from('reservations')
+        .select('id, name, tour_date, status, pax, option, pickup_location')
+        .eq('order_id', orderId).maybeSingle();
+    return data;
 }
 
 /** 신규 예약 → '안내필요' 로 INSERT */
