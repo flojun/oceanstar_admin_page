@@ -1,8 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { logoutAgency } from "@/actions/agency";
-import { LogOut, UserCircle2 } from "lucide-react";
+import { LogOut, UserCircle2, LayoutDashboard, ListChecks, Calendar } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+// 관리자 사이드바의 명단보기·캘린더와 같은 이름을 쓴다.
+const AGENCY_MENU = [
+    { name: "예약관리", href: "/agency-dashboard", icon: LayoutDashboard },
+    { name: "명단보기", href: "/agency-dashboard/list", icon: ListChecks },
+    { name: "캘린더", href: "/agency-dashboard/calendar", icon: Calendar },
+];
 import { useEffect, useState } from "react";
 import { getAgencySession } from "@/actions/agency";
 
@@ -60,6 +69,30 @@ export default function AgencyLayout({
                             </button>
                         </div>
                     </div>
+                    <nav className="max-w-[1600px] 2xl:max-w-[2200px] mx-auto mt-3 -mb-4 flex gap-1 overflow-x-auto">
+                        {AGENCY_MENU.map(item => {
+                            // "/agency-dashboard" 는 하위 메뉴 경로의 접두사이기도 해서 정확히 같을 때만 활성
+                            const active = item.href === "/agency-dashboard"
+                                ? pathname === item.href
+                                : pathname.startsWith(item.href);
+                            const Icon = item.icon;
+                            return (
+                                <Link
+                                    key={item.href}
+                                    href={item.href}
+                                    className={cn(
+                                        "flex items-center gap-1.5 px-3 sm:px-4 py-2.5 text-sm font-bold border-b-2 whitespace-nowrap transition-colors",
+                                        active
+                                            ? "border-indigo-600 text-indigo-700"
+                                            : "border-transparent text-gray-500 hover:text-gray-800 hover:border-gray-300"
+                                    )}
+                                >
+                                    <Icon className="w-4 h-4" />
+                                    {item.name}
+                                </Link>
+                            );
+                        })}
+                    </nav>
                 </header>
             )}
 

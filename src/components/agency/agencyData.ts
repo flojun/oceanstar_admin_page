@@ -1,0 +1,80 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Reservation } from "@/types/reservation";
+
+/** 여행사 화면에서 "닫힌 예약"으로 보는 상태. 인원 합계·가용 계산에서 빠진다. */
+export const AGENCY_CLOSED_STATUSES = ["취소", "취소요청"];
+
+export const isClosedReservation = (r: Pick<Reservation, "status">) =>
+    AGENCY_CLOSED_STATUSES.includes(r.status);
+
+/** 1부, 2부, 3부 순서로, 그 밖의 옵션(선셋 등)은 뒤에 이름순 */
+export function compareOption(a: string, b: string): number {
+    const na = a.match(/^(\d+)부/);
+    const nb = b.match(/^(\d+)부/);
+    if (na && nb) return Number(na[1]) - Number(nb[1]);
+    if (na) return -1;
+    if (nb) return 1;
+    return a.localeCompare(b, "ko");
+}
+
+/**
+ * 로그인한 여행사의 예약만 가져온다. 서버(/api/agency/reservations)가 세션으로
+ * 거르므로 다른 여행사·OTA 예약은 이 화면에 절대 들어오지 않는다.
+ */
+export function useAgencyReservations() {
+    const [reservations, setReservations] = useState<Reservation[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        let alive = true;
+        (async () => {
+            try {
+                const res = await fetch("/api/agency/reservations");
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                if (alive) setReservations(Array.isArray(data) ? data : []);
+            } catch (e) {
+                console.error("agency reservations fetch error", e);
+                if (alive) setError("예약 데이터를 불러오지 못했습니다.");
+            } finally {
+                if (alive) setLoading(false);
+            }
+        })();
+        return () => { alive = false; };
+    }, []);
+
+    return { reservations, loading, error };
+}
+
+/** 가용상태 배지 색. 대시보드 주간 현황과 같은 색을 쓴다. */
+export function availabilityBadgeClass(status: string): string {
+    switch (status) {
+        case "예약 가능": return "bg-emerald-100 text-emerald-700";
+        case "마감 임박": return "bg-orange-100 text-orange-700";
+        case "마감": return "bg-red-100 text-red-700";
+        case "출발 미정": return "bg-yellow-100 text-yellow-700";
+        default: return "bg-gray-100 text-gray-600";
+    }
+}
+
+export function availabilityDotClass(status: string): string {
+    switch (status) {
+        case "예약 가능": return "bg-emerald-500";
+        case "마감 임박": return "bg-orange-500";
+        case "마감": return "bg-red-500";
+        case "출발 미정": return "bg-yellow-400";
+        default: return "bg-gray-300";
+    }
+}
+
+export function shiftDateStr(dateStr: string, days: number): string {
+    const d = new Date(dateStr + "T12:00:00");
+    d.setDate(d.getDate() + days);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${dd}`;
+}
