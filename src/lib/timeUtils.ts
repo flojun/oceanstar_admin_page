@@ -34,6 +34,18 @@ export function getHawaiiDatePlusStr(days: number): string {
     return format(d, "yyyy-MM-dd");
 }
 
+/** 여행사가 직접 취소요청을 보낼 수 있는 기한: 투어일 이 날수 전(하와이 날짜)까지 */
+export const AGENCY_CANCEL_DAYS_BEFORE = 2;
+
+/**
+ * 여행사 취소요청 기한 안인지. 투어 11/30 이면 하와이 기준 11/28 까지 true, 11/29 부터 false.
+ * 화면 버튼과 서버 검사가 같은 함수를 써야 둘이 어긋나지 않는다.
+ */
+export function isAgencyCancelOpen(tourDate: string | null | undefined): boolean {
+    if (!tourDate) return false;
+    return tourDate >= getHawaiiDatePlusStr(AGENCY_CANCEL_DAYS_BEFORE);
+}
+
 /**
  * Formats a YYYY-MM-DD date string to MM-DD-YYYY for display
  */

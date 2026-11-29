@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { getDynamicReceiptDateStr } from '@/lib/serverTimeUtils';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
+import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE } from '@/lib/timeUtils';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -291,7 +292,7 @@ export async function cancelAgencyReservation(id: string, reserverName: string) 
         // 이전 상태를 알아야 알림에 "예약확정 → 취소요청" 처럼 남길 수 있다.
         const { data: before, error: fetchError } = await supabase
             .from("reservations")
-            .select("status")
+            .select("status, tour_date")
             .eq("id", id)
             .eq("agency_id", session.id) // Partners may only cancel their own bookings
             .maybeSingle();
@@ -301,6 +302,13 @@ export async function cancelAgencyReservation(id: string, reserverName: string) 
         // 이미 접수·마감된 건을 다시 요청하면 알림이 중복으로 울린다.
         if (before.status === "취소" || before.status === "취소요청") {
             return { success: false, error: "이미 취소 또는 취소요청 상태인 예약입니다." };
+        }
+        // 화면에서 버튼을 숨겨도 오래 열어둔 창이나 직접 호출은 막아야 한다.
+        if (!isAgencyCancelOpen(before.tour_date)) {
+            return {
+                success: false,
+                error: `투어일 ${AGENCY_CANCEL_DAYS_BEFORE}일 전까지만 취소요청을 보낼 수 있습니다. 이후 취소는 오션스타로 직접 연락해 주세요.`,
+            };
         }
 
         // 마이리얼트립·OTA 메일 취소와 같은 필드를 채워 환불 화면과 알림센터에 똑같이 뜨게 한다.
