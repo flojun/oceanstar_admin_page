@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { supabase } from "@/lib/supabase";
-import { Reservation, ReservationStatus } from "@/types/reservation";
-import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation, getAgencyAvailabilityWeekly } from "@/actions/agency";
-import { Loader2, Plus, Calendar as CalIcon, Edit2, Trash2, Search, X, ChevronLeft, ChevronRight, Download } from "lucide-react";
-import { PICKUP_LOCATIONS } from "@/constants/pickupLocations";
+import { useEffect, useState } from "react";
+import { Reservation } from "@/types/reservation";
+import { getAgencyAvailabilityWeekly } from "@/actions/agency";
+import { Plus, Calendar as CalIcon, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE } from "@/lib/timeUtils";
+import { AgencyReservationForm, requestAgencyCancel } from "@/components/agency/AgencyReservationForm";
 
 export default function AgencyDashboardPage() {
     const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -29,24 +28,7 @@ export default function AgencyDashboardPage() {
 
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [formMode, setFormMode] = useState<'add' | 'edit'>('add');
-    const [selectedId, setSelectedId] = useState<string | null>(null);
-
-    // Initial Form State
-    const initialForm = {
-        name: "", // 예약자명
-        tour_date: "", // 예약일
-        adults: 2, // 성인
-        children: 0, // 아동
-        infants: 0, // 유아
-        option: "1부", // 옵션 (기본값)
-        pickup_location: "", // 픽업장소
-        contact: "", // 연락처(담당가이드)
-        note: "" // 기타사항
-    };
-
-    const [formData, setFormData] = useState(initialForm);
-    const [formLoading, setFormLoading] = useState(false);
-    const isSubmitting = useRef(false);
+    const [editing, setEditing] = useState<Reservation | null>(null);
     const [agencyName, setAgencyName] = useState<string>("여행사");
 
     const fetchReservations = async () => {
@@ -106,106 +88,22 @@ export default function AgencyDashboardPage() {
 
     const openForm = (mode: 'add' | 'edit', res?: Reservation) => {
         setFormMode(mode);
-        if (mode === 'edit' && res) {
-            setSelectedId(res.id);
-            let a = 2, c = 0, i = 0;
-            if (res.note) {
-                const match = res.note.match(/\(성(\d+), 아(\d+), 유(\d+)\)/);
-                if (match) {
-                    a = parseInt(match[1]);
-                    c = parseInt(match[2]);
-                    i = parseInt(match[3]);
-                }
-            }
-
-            setFormData({
-                name: res.name || "",
-                tour_date: res.tour_date || "",
-                adults: a,
-                children: c,
-                infants: i,
-                option: res.option || "1부",
-                pickup_location: res.pickup_location || "",
-                contact: res.contact || "",
-                note: res.note?.replace(/\(성\d+, 아\d+, 유\d+\)\s*/g, '') || ""
-            });
-        } else {
-            setSelectedId(null);
-            setFormData(initialForm);
-        }
+        setEditing(mode === 'edit' && res ? res : null);
         setIsFormOpen(true);
-        // 모바일 사파리 등에서 배경 스크롤 방지
-        document.body.style.overflow = "hidden";
     };
 
-    const closeForm = () => {
-        setIsFormOpen(false);
-        setFormData(initialForm);
-        document.body.style.overflow = "auto";
-    };
+    const closeForm = () => setIsFormOpen(false);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (isSubmitting.current) return;
-        isSubmitting.current = true;
-        setFormLoading(true);
-
-        const totalPax = formData.adults + formData.children + formData.infants;
-        const paxString = `${totalPax}명`;
-        let parts = [`성${formData.adults}`];
-        if (formData.children > 0) parts.push(`아${formData.children}`);
-        if (formData.infants > 0) parts.push(`유${formData.infants}`);
-        const paxBreakdown = `(${parts.join(', ')}) `;
-        const finalNote = formData.note ? `${paxBreakdown}${formData.note}` : paxBreakdown.trimEnd();
-
-        const payload = {
-            source: agencyName,
-            name: formData.name,
-            tour_date: formData.tour_date,
-            pax: paxString,
-            option: formData.option,
-            pickup_location: formData.pickup_location,
-            contact: formData.contact,
-            note: finalNote,
-            status: '예약확정' as ReservationStatus,
-            receipt_date: new Date().toISOString().split('T')[0],
-            is_reconfirmed: false
-        };
-
-        let result;
-        if (formMode === 'add') {
-            result = await createAgencyReservation(payload);
-        } else if (formMode === 'edit' && selectedId) {
-            result = await updateAgencyReservation(selectedId, payload);
-        }
-
-        if (result?.success) {
-            alert(formMode === 'add' ? "성공적으로 예약이 등록되었습니다." : "예약이 성공적으로 수정되었습니다.");
-            closeForm();
-            fetchReservations();
-            
-            // 등록/수정된 날짜가 포함된 주간 현황을 다시 갱신하기 위해 임의 트리거 (간단히 재조회)
-            const currentStart = availabilityStart;
-            setAvailabilityStart("");
-            setTimeout(() => setAvailabilityStart(currentStart), 50);
-
-        } else {
-            alert(`오류가 발생했습니다: ${result?.error}`);
-        }
-        setFormLoading(false);
-        isSubmitting.current = false;
+    const handleSaved = () => {
+        fetchReservations();
+        // 등록/수정된 날짜가 포함된 주간 현황을 다시 갱신하기 위해 임의 트리거 (간단히 재조회)
+        const currentStart = availabilityStart;
+        setAvailabilityStart("");
+        setTimeout(() => setAvailabilityStart(currentStart), 50);
     };
 
     const handleCancel = async (id: string, name: string) => {
-        if (!confirm(`'${name}' 예약자의 예약 취소를 요청하시겠습니까?`)) return;
-
-        const result = await cancelAgencyReservation(id, name);
-        if (result.success) {
-            alert("취소가 요청되었습니다. 관리자가 승인 시 취소 처리됩니다.");
-            fetchReservations();
-        } else {
-            alert("오류 발생: " + result.error);
-        }
+        if (await requestAgencyCancel(id, name)) fetchReservations();
     };
 
     let result = reservations.filter(res => {
@@ -442,110 +340,14 @@ export default function AgencyDashboardPage() {
             </div>
 
             {/* 3. 모달 / 슬라이드오버 폼 (Slide-over form) */}
-            {isFormOpen && (
-                <div className="fixed inset-0 z-50 flex justify-end">
-                    {/* Dim Backdrop */}
-                    <div className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm transition-opacity animate-in fade-in" onClick={closeForm}></div>
-                    
-                    {/* Slide Panel */}
-                    <div className="relative w-full max-w-md h-full bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 border-l border-gray-200">
-                        {/* Form Header */}
-                        <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/80">
-                            <div>
-                                <h2 className="text-lg font-bold text-gray-900">{formMode === 'add' ? '새 예약 등록' : '예약 정보 수정'}</h2>
-                                <p className="text-xs text-gray-500 mt-0.5">선택한 날짜의 인원 마감을 주의하세요.</p>
-                            </div>
-                            <button type="button" onClick={closeForm} className="text-gray-400 hover:text-gray-900 p-1.5 rounded-full hover:bg-gray-200 transition">
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-                        
-                        {/* Form Body Scrollable */}
-                        <div className="flex-1 overflow-y-auto p-6 scroll-smooth custom-scrollbar">
-                            <form id="reservation-form" onSubmit={handleSubmit} className="space-y-5">
-                                <div className="space-y-1">
-                                    <label className="block text-sm font-bold text-gray-700">여행사명 (고정)</label>
-                                    <input readOnly value={agencyName} className="w-full text-sm p-3 border border-gray-200 bg-gray-100 text-gray-500 rounded-lg outline-none cursor-not-allowed" />
-                                </div>
-                                <div className="space-y-1">
-                                    <label className="block text-sm font-bold text-gray-700">예약자명 <span className="text-red-500">*</span></label>
-                                    <input required value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                        placeholder="대표자 이름 (예: 홍길동)"
-                                        className="w-full text-sm p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition" />
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="space-y-1">
-                                        <label className="block text-sm font-bold text-gray-700">투어 날짜 <span className="text-red-500">*</span></label>
-                                        <input required type="date" value={formData.tour_date} onChange={e => setFormData({ ...formData, tour_date: e.target.value })}
-                                            className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition caret-indigo-600 cursor-text" />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <label className="block text-sm font-bold text-gray-700">투어 옵션 <span className="text-red-500">*</span></label>
-                                        <select value={formData.option} onChange={e => setFormData({ ...formData, option: e.target.value })}
-                                            className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white"
-                                        >
-                                            <option value="1부">1부</option>
-                                            <option value="2부">2부</option>
-                                            <option value="선셋">선셋</option>
-                                            <option value="프라이빗">프라이빗</option>
-                                        </select>
-                                    </div>
-                                </div>
-                                
-                                <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
-                                    <label className="block text-sm font-bold text-gray-800 mb-3">탑승 인원 <span className="text-red-500">*</span></label>
-                                    <div className={`grid ${agencyName.includes('타미스') ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
-                                        {(agencyName.includes('타미스') ? ['adults', 'children'] : ['adults']).map((type, idx) => {
-                                            const labels = ["성인 (기본)", "아동"];
-                                            const key = type as keyof typeof formData;
-                                            return (
-                                                <div key={type} className="text-center">
-                                                    <span className="block text-xs font-bold text-gray-600 mb-1">{labels[idx]}</span>
-                                                    <div className="flex items-center bg-white border border-gray-300 rounded-md overflow-hidden h-9">
-                                                        <button type="button" onClick={() => setFormData(f => ({...f, [key]: Math.max(0, Number(f[key]) - 1)}))} className="w-8 h-full bg-gray-50 hover:bg-gray-100 font-bold border-r border-gray-200 text-gray-500">-</button>
-                                                        <input type="text" inputMode="numeric" value={formData[key].toString()} onChange={e => { const val = e.target.value.replace(/[^0-9]/g, ''); setFormData(f => ({ ...f, [key]: val === '' ? 0 : parseInt(val, 10) })) }} className="flex-1 w-full text-center text-sm font-bold outline-none" />
-                                                        <button type="button" onClick={() => setFormData(f => ({...f, [key]: Number(f[key]) + 1}))} className="w-8 h-full bg-gray-50 hover:bg-gray-100 font-bold border-l border-gray-200 text-gray-500">+</button>
-                                                    </div>
-                                                </div>
-                                            )
-                                        })}
-                                    </div>
-                                </div>
-
-                                <div className="space-y-1">
-                                    <label className="block text-sm font-bold text-gray-700">픽업 위치 <span className="text-red-500">*</span></label>
-                                    <input required list="pickup-locations" value={formData.pickup_location} onChange={e => setFormData({ ...formData, pickup_location: e.target.value })}
-                                        placeholder="정확한 호텔명 선택 또는 직접 입력"
-                                        className="w-full text-sm p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition" />
-                                    <datalist id="pickup-locations">
-                                        {PICKUP_LOCATIONS.map(loc => <option key={loc} value={loc} />)}
-                                    </datalist>
-                                </div>
-                                <div className="space-y-1">
-                                    <label className="block text-sm font-bold text-gray-700">담당자 인솔(연락처) <span className="text-red-500">*</span></label>
-                                    <input required value={formData.contact} onChange={e => setFormData({ ...formData, contact: e.target.value })}
-                                        placeholder="가이드 이름 및 연락처 정보"
-                                        className="w-full text-sm p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition font-mono" />
-                                </div>
-                                <div className="space-y-1">
-                                    <label className="block text-sm font-bold text-gray-700">기타 메모 작성</label>
-                                    <textarea value={formData.note} onChange={e => setFormData({ ...formData, note: e.target.value })}
-                                        placeholder="특이사항, 아이 나이, 요청사항 등..." rows={3}
-                                        className="w-full text-sm p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition resize-none custom-scrollbar" />
-                                </div>
-                            </form>
-                        </div>
-                        
-                        {/* Form Footer */}
-                        <div className="p-5 border-t border-gray-200 bg-gray-50 flex gap-3">
-                            <button type="button" onClick={closeForm} className="flex-1 py-3 text-sm font-bold text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition">취소</button>
-                            <button type="submit" form="reservation-form" disabled={formLoading} className="flex-[2] py-3 text-sm font-bold text-white bg-indigo-600 rounded-lg flex justify-center items-center gap-2 hover:bg-indigo-700 shadow-sm transition disabled:opacity-50">
-                                {formLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : '저장 완료 (마감 점검)'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
+            <AgencyReservationForm
+                open={isFormOpen}
+                mode={formMode}
+                reservation={editing}
+                agencyName={agencyName}
+                onClose={closeForm}
+                onSaved={handleSaved}
+            />
         </div>
     );
 }

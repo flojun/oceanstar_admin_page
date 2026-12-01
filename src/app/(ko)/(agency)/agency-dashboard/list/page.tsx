@@ -1,19 +1,21 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { ko } from "date-fns/locale";
 import { cn, parsePax } from "@/lib/utils";
-import { getHawaiiDateStr, getHawaiiTomorrowStr } from "@/lib/timeUtils";
+import { getHawaiiDateStr, getHawaiiTomorrowStr, isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE } from "@/lib/timeUtils";
 import { Reservation } from "@/types/reservation";
+import { getAgencySession } from "@/actions/agency";
 import {
     useAgencyReservations,
     isClosedReservation,
     compareOption,
     shiftDateStr,
 } from "@/components/agency/agencyData";
+import { AgencyReservationForm, requestAgencyCancel } from "@/components/agency/AgencyReservationForm";
 
 const isDateStr = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -33,7 +35,18 @@ function AgencyListInner() {
     const [activeTab, setActiveTab] = useState<string>("전체");
     const [search, setSearch] = useState("");
 
-    const { reservations, loading, error } = useAgencyReservations();
+    const { reservations, loading, error, reload } = useAgencyReservations();
+
+    // 수정 패널 (예약관리와 같은 패널을 쓴다)
+    const [editing, setEditing] = useState<Reservation | null>(null);
+    const [agencyName, setAgencyName] = useState("여행사");
+    useEffect(() => {
+        getAgencySession().then(s => { if (s.name) setAgencyName(s.name); });
+    }, []);
+
+    const handleCancel = async (r: Reservation) => {
+        if (await requestAgencyCancel(r.id, r.name)) reload();
+    };
 
     const setSelectedDate = (d: string) => {
         setSelectedDateState(d);
@@ -160,6 +173,8 @@ function AgencyListInner() {
                             title={section.option}
                             subtitle={`${section.rows.length}건 · ${section.pax}명`}
                             rows={section.rows}
+                            onEdit={setEditing}
+                            onCancel={handleCancel}
                         />
                     ))}
 
@@ -174,17 +189,30 @@ function AgencyListInner() {
                     )}
                 </>
             )}
+
+            <AgencyReservationForm
+                open={!!editing}
+                mode="edit"
+                reservation={editing}
+                agencyName={agencyName}
+                onClose={() => setEditing(null)}
+                onSaved={reload}
+            />
         </div>
     );
 }
 
-function RosterSection({ title, subtitle, rows, muted, showOption }: {
+function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCancel }: {
     title: string;
     subtitle: string;
     rows: Reservation[];
     muted?: boolean;
     showOption?: boolean;
+    /** 있으면 맨 오른쪽에 수정/취소 칸을 그린다 (취소 명단에는 넘기지 않는다) */
+    onEdit?: (r: Reservation) => void;
+    onCancel?: (r: Reservation) => void;
 }) {
+    const hasActions = !!(onEdit || onCancel);
     return (
         <section className={cn("bg-white rounded-xl shadow-sm border overflow-hidden", muted ? "border-red-100" : "border-gray-200")}>
             <div className={cn("px-4 py-3 border-b flex items-center justify-between", muted ? "bg-red-50/60 border-red-100" : "bg-indigo-50/60 border-indigo-100")}>
@@ -192,7 +220,7 @@ function RosterSection({ title, subtitle, rows, muted, showOption }: {
                 <span className="text-xs sm:text-sm font-bold text-gray-500">{subtitle}</span>
             </div>
             <div className="overflow-x-auto">
-                <table className="w-full text-sm whitespace-nowrap min-w-[560px]">
+                <table className="w-full text-sm whitespace-nowrap min-w-[680px]">
                     <thead className="bg-gray-50 text-xs font-bold text-gray-500">
                         <tr className="divide-x divide-gray-100">
                             <th className="px-3 py-2 text-center w-12">No</th>
@@ -202,6 +230,7 @@ function RosterSection({ title, subtitle, rows, muted, showOption }: {
                             <th className="px-4 py-2 text-center w-20">인원</th>
                             <th className="px-4 py-2 text-center">픽업장소</th>
                             <th className="px-4 py-2 text-center">담당자 혹은 연락처</th>
+                            {hasActions && <th className="px-4 py-2 text-center w-32">수정/취소</th>}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -221,6 +250,20 @@ function RosterSection({ title, subtitle, rows, muted, showOption }: {
                                 <td className="px-4 py-2.5 text-center">{r.pax}</td>
                                 <td className="px-4 py-2.5 text-center">{r.pickup_location}</td>
                                 <td className="px-4 py-2.5 text-center text-xs">{r.contact}</td>
+                                {hasActions && (
+                                    <td className="px-4 py-2">
+                                        <div className="flex items-center justify-center gap-1.5">
+                                            {onEdit && (
+                                                <button onClick={() => onEdit(r)} className="px-2.5 py-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 rounded transition" title="수정">수정</button>
+                                            )}
+                                            {onCancel && (isAgencyCancelOpen(r.tour_date) ? (
+                                                <button onClick={() => onCancel(r)} className="px-2.5 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-100 rounded transition" title="취소 요청">취소</button>
+                                            ) : (
+                                                <span className="px-2.5 py-1.5 text-xs font-bold text-gray-400 bg-gray-50 border border-gray-200 rounded cursor-not-allowed" title={`투어일 ${AGENCY_CANCEL_DAYS_BEFORE}일 전까지만 취소요청을 보낼 수 있습니다. 이후 취소는 오션스타로 직접 연락해 주세요.`}>취소 마감</span>
+                                            ))}
+                                        </div>
+                                    </td>
+                                )}
                             </tr>
                         ))}
                     </tbody>

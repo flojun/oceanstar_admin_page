@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Reservation } from "@/types/reservation";
 
 /** 여행사 화면에서 "닫힌 예약"으로 보는 상태. 인원 합계·가용 계산에서 빠진다. */
@@ -27,15 +27,19 @@ export function useAgencyReservations() {
     const [reservations, setReservations] = useState<Reservation[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [version, setVersion] = useState(0);
 
     useEffect(() => {
         let alive = true;
         (async () => {
             try {
-                const res = await fetch("/api/agency/reservations");
+                const res = await fetch("/api/agency/reservations", { cache: "no-store" });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                if (alive) setReservations(Array.isArray(data) ? data : []);
+                if (alive) {
+                    setReservations(Array.isArray(data) ? data : []);
+                    setError(null);
+                }
             } catch (e) {
                 console.error("agency reservations fetch error", e);
                 if (alive) setError("예약 데이터를 불러오지 못했습니다.");
@@ -44,9 +48,12 @@ export function useAgencyReservations() {
             }
         })();
         return () => { alive = false; };
-    }, []);
+    }, [version]);
 
-    return { reservations, loading, error };
+    /** 수정·취소요청 뒤 목록을 다시 받는다 (화면이 깜빡이지 않게 loading 은 켜지 않는다) */
+    const reload = useCallback(() => setVersion(v => v + 1), []);
+
+    return { reservations, loading, error, reload };
 }
 
 /** 가용상태 배지 색. 대시보드 주간 현황과 같은 색을 쓴다. */
