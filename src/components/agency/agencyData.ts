@@ -25,6 +25,7 @@ export const AGENCY_PICKUP_LABELS: Record<string, string> = {
     HGI: "HGI (Hilton Garden Inn)",
     HP: "HP (Hyatt Place)",
     WR: "WR (Waikiki Resort)",
+    녹색천막: "녹색천막 (하얏트리젠시)",
 };
 
 /**
