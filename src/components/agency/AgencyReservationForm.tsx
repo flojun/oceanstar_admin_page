@@ -24,6 +24,11 @@ const emptyForm = {
 };
 type FormState = typeof emptyForm;
 
+// 픽업: 목록에 없는 곳은 '직접 입력' 으로 받는다 (관리자 ReservationModal 과 같은 규칙)
+const DIRECT = "직접입력";
+const DIRECT_PLACEHOLDER = "[직접입력]"; // 직접 입력을 골랐지만 아직 비어 있는 상태
+const isListedPickup = (v: string) => (PICKUP_LOCATIONS as readonly string[]).includes(v);
+
 /** 메모 앞의 "(성2, 아0, 유0)" 를 인원 칸으로 되돌린다 */
 function formFromReservation(res: Reservation): FormState {
     let a = 2, c = 0, i = 0;
@@ -76,6 +81,11 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const pickup = formData.pickup_location.trim();
+        if (!pickup || pickup === DIRECT_PLACEHOLDER) {
+            alert("픽업 위치를 선택하거나 직접 입력해 주세요.");
+            return;
+        }
         if (isSubmitting.current) return;
         isSubmitting.current = true;
         setFormLoading(true);
@@ -186,14 +196,32 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                             </div>
                         </div>
 
+                        {/* 관리자 예약추가와 같은 방식: 목록에서 고르고, 없으면 '직접 입력...' 으로 칸을 연다 */}
                         <div className="space-y-1">
                             <label className="block text-sm font-bold text-gray-700">픽업 위치 <span className="text-red-500">*</span></label>
-                            <input required list="pickup-locations" value={formData.pickup_location} onChange={e => setFormData({ ...formData, pickup_location: e.target.value })}
-                                placeholder="정확한 호텔명 선택 또는 직접 입력"
-                                className="w-full text-sm p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition" />
-                            <datalist id="pickup-locations">
-                                {PICKUP_LOCATIONS.map(loc => <option key={loc} value={loc} />)}
-                            </datalist>
+                            <select
+                                required
+                                value={isListedPickup(formData.pickup_location) ? formData.pickup_location : formData.pickup_location === "" ? "" : DIRECT}
+                                onChange={e => setFormData({
+                                    ...formData,
+                                    pickup_location: e.target.value === DIRECT ? DIRECT_PLACEHOLDER : e.target.value,
+                                })}
+                                className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white"
+                            >
+                                <option value="">픽업 위치를 선택하세요</option>
+                                {PICKUP_LOCATIONS.map(loc => <option key={loc} value={loc}>{loc}</option>)}
+                                <option value={DIRECT}>직접 입력...</option>
+                            </select>
+                            {!isListedPickup(formData.pickup_location) && formData.pickup_location !== "" && (
+                                <input
+                                    required
+                                    autoFocus
+                                    value={formData.pickup_location === DIRECT_PLACEHOLDER ? "" : formData.pickup_location}
+                                    onChange={e => setFormData({ ...formData, pickup_location: e.target.value || DIRECT_PLACEHOLDER })}
+                                    placeholder="장소명을 직접 입력하세요"
+                                    className="w-full text-sm p-3 border border-indigo-300 bg-indigo-50 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition"
+                                />
+                            )}
                         </div>
                         <div className="space-y-1">
                             <label className="block text-sm font-bold text-gray-700">담당자 인솔(연락처) <span className="text-red-500">*</span></label>
