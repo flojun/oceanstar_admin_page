@@ -196,23 +196,18 @@ function RosterSection({ title, subtitle, rows, muted, showOption }: {
                     <thead className="bg-gray-50 text-xs font-bold text-gray-500">
                         <tr className="divide-x divide-gray-100">
                             <th className="px-3 py-2 text-center w-12">No</th>
+                            <th className="px-4 py-2 text-center w-24">상태</th>
                             <th className="px-4 py-2 text-center">예약자명</th>
                             {showOption && <th className="px-4 py-2 text-center">옵션</th>}
                             <th className="px-4 py-2 text-center w-20">인원</th>
                             <th className="px-4 py-2 text-center">픽업장소</th>
                             <th className="px-4 py-2 text-center">담당자 혹은 연락처</th>
-                            <th className="px-4 py-2 text-center w-24">상태</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                         {rows.map((r, i) => (
                             <tr key={r.id} className={cn("divide-x divide-gray-50", muted && "text-gray-400")}>
                                 <td className="px-3 py-2.5 text-center text-xs text-gray-400">{i + 1}</td>
-                                <td className={cn("px-4 py-2.5 text-center font-bold", muted ? "line-through" : "text-gray-900")}>{r.name}</td>
-                                {showOption && <td className="px-4 py-2.5 text-center font-bold">{r.option}</td>}
-                                <td className="px-4 py-2.5 text-center">{r.pax}</td>
-                                <td className="px-4 py-2.5 text-center">{r.pickup_location}</td>
-                                <td className="px-4 py-2.5 text-center text-xs">{r.contact}</td>
                                 <td className="px-4 py-2.5 text-center">
                                     <span className={cn("inline-flex px-2 py-0.5 rounded text-[11px] font-bold border",
                                         r.status === "예약확정" ? "bg-emerald-100 text-emerald-800 border-emerald-200"
@@ -221,6 +216,11 @@ function RosterSection({ title, subtitle, rows, muted, showOption }: {
                                         {r.status}
                                     </span>
                                 </td>
+                                <td className={cn("px-4 py-2.5 text-center font-bold", muted ? "line-through" : "text-gray-900")}>{r.name}</td>
+                                {showOption && <td className="px-4 py-2.5 text-center font-bold">{r.option}</td>}
+                                <td className="px-4 py-2.5 text-center">{r.pax}</td>
+                                <td className="px-4 py-2.5 text-center">{r.pickup_location}</td>
+                                <td className="px-4 py-2.5 text-center text-xs">{r.contact}</td>
                             </tr>
                         ))}
                     </tbody>
