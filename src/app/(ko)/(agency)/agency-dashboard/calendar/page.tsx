@@ -79,8 +79,16 @@ export default function AgencyCalendarPage() {
 
     return (
         <div className="space-y-4">
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+            {/* 3칸: 왼쪽 '이번 달', 가운데 연·월, 오른쪽 합계. 양옆 폭이 달라도 연·월이 정확히 가운데 온다 */}
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 grid grid-cols-1 sm:grid-cols-3 items-center gap-3">
+                <div className="order-2 sm:order-1 flex items-center justify-center sm:justify-start gap-2">
+                    <button
+                        onClick={() => setCurrentMonth(new Date(today + "T12:00:00"))}
+                        className="px-3 py-1.5 text-xs font-bold bg-indigo-50 text-indigo-700 rounded-md hover:bg-indigo-100"
+                    >이번 달</button>
+                    {(loading || availabilityLoading) && <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />}
+                </div>
+                <div className="order-1 sm:order-2 flex items-center justify-center gap-2">
                     <button onClick={() => setCurrentMonth(subMonths(currentMonth, 1))} className="p-2 rounded-md hover:bg-indigo-50 text-indigo-600" aria-label="이전 달">
                         <ChevronLeft className="w-5 h-5" />
                     </button>
@@ -90,13 +98,8 @@ export default function AgencyCalendarPage() {
                     <button onClick={() => setCurrentMonth(addMonths(currentMonth, 1))} className="p-2 rounded-md hover:bg-indigo-50 text-indigo-600" aria-label="다음 달">
                         <ChevronRight className="w-5 h-5" />
                     </button>
-                    <button
-                        onClick={() => setCurrentMonth(new Date(today + "T12:00:00"))}
-                        className="ml-1 px-3 py-1.5 text-xs font-bold bg-indigo-50 text-indigo-700 rounded-md hover:bg-indigo-100"
-                    >이번 달</button>
-                    {(loading || availabilityLoading) && <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />}
                 </div>
-                <div className="text-sm font-bold text-gray-600">
+                <div className="order-3 text-sm font-bold text-gray-600 text-center sm:text-right">
                     이번 달 우리 예약 <span className="text-indigo-700">{monthOwnTotal}</span>명
                 </div>
             </div>
@@ -128,7 +131,7 @@ export default function AgencyCalendarPage() {
                                     isTodayCell && "bg-red-50/60 ring-1 ring-inset ring-red-300"
                                 )}
                             >
-                                <span className={cn("text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full ml-auto",
+                                <span className={cn("text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full mx-auto",
                                     isTodayCell ? "bg-indigo-600 text-white" : isPast ? "text-gray-400" : "text-gray-700")}>
                                     {format(day, "d")}
                                 </span>
