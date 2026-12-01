@@ -5,7 +5,7 @@ import { Loader2, X } from "lucide-react";
 import { Reservation, ReservationStatus } from "@/types/reservation";
 import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation } from "@/actions/agency";
 import { PICKUP_LOCATIONS } from "@/constants/pickupLocations";
-import { isAgencyCancelOpen } from "@/lib/timeUtils";
+import { isAgencyCancelOpen, agencyDayRuleError } from "@/lib/timeUtils";
 import { stripRescheduleMarkers } from "@/lib/rescheduleNote";
 import { usePickupTimes, pickupWithTime } from "@/components/agency/agencyData";
 
@@ -91,6 +91,14 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const dateOrOptionChanged = mode === "add"
+            || formData.tour_date !== reservation?.tour_date
+            || formData.option !== (reservation?.option === "선셋" ? "3부" : reservation?.option);
+        const dayErr = dateOrOptionChanged ? agencyDayRuleError(formData.tour_date, formData.option) : null;
+        if (dayErr) {
+            alert(dayErr);
+            return;
+        }
         const pickup = formData.pickup_location.trim();
         if (!pickup) {
             alert("픽업 위치를 선택해 주세요.");
@@ -175,18 +183,29 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-1">
                                 <label className="block text-sm font-bold text-gray-700">투어 날짜 <span className="text-red-500">*</span></label>
-                                <input required type="date" value={formData.tour_date} onChange={e => setFormData({ ...formData, tour_date: e.target.value })}
+                                <input required type="date" value={formData.tour_date} onChange={e => {
+                                        const err = agencyDayRuleError(e.target.value, formData.option);
+                                        if (err) { alert(err); return; }
+                                        setFormData({ ...formData, tour_date: e.target.value });
+                                    }}
                                     className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition caret-indigo-600 cursor-text" />
+                                <p className="text-[11px] text-gray-500">일요일 불가 · 선셋은 월~목만</p>
                             </div>
                             <div className="space-y-1">
                                 <label className="block text-sm font-bold text-gray-700">투어 옵션 <span className="text-red-500">*</span></label>
-                                <select value={formData.option} onChange={e => setFormData({ ...formData, option: e.target.value })}
+                                <select value={formData.option} onChange={e => {
+                                        const err = agencyDayRuleError(formData.tour_date, e.target.value);
+                                        if (err) { alert(err); return; }
+                                        setFormData({ ...formData, option: e.target.value });
+                                    }}
                                     className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white"
                                 >
                                     <option value="1부">1부</option>
                                     <option value="2부">2부</option>
                                     {/* 창에는 '선셋', DB 에는 '3부' (actions/agency.ts toDbOption 설명 참고) */}
-                                    <option value="3부">선셋</option>
+                                    <option value="3부" disabled={!!agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부")}>
+                                        {agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부") ? "선셋 (월~목만)" : "선셋"}
+                                    </option>
                                     <option value="프라이빗">프라이빗</option>
                                 </select>
                             </div>

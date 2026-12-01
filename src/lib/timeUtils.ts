@@ -47,6 +47,25 @@ export function isAgencyCancelOpen(tourDate: string | null | undefined): boolean
 }
 
 /**
+ * ── 여행사 예약 가능 요일 (2026-11-30 결정) ───────────────────────────────
+ *  - 일요일은 모든 투어 예약 불가
+ *  - 선셋(DB 표기 "3부", 창 표기 "선셋")은 월·화·수·목만
+ * 여행사 창(날짜·옵션 고를 때, 저장할 때)과 서버(등록·수정)가 같은 함수로 막는다.
+ * 문제 없으면 null, 막아야 하면 안내 문구를 돌려준다.
+ * ──────────────────────────────────────────────────────────────────────
+ */
+export function agencyDayRuleError(tourDate: string | null | undefined, option: string | null | undefined): string | null {
+    if (!tourDate || !/^\d{4}-\d{2}-\d{2}$/.test(tourDate)) return null;
+    // 정오로 읽으면 어느 시간대에서도 같은 달력 날짜의 요일이 나온다
+    const dow = new Date(`${tourDate}T12:00:00`).getDay(); // 0=일 … 6=토
+    if (dow === 0) return "일요일은 예약할 수 없습니다.";
+    if ((option === "3부" || option === "선셋") && (dow < 1 || dow > 4)) {
+        return "선셋은 월·화·수·목요일만 예약할 수 있습니다.";
+    }
+    return null;
+}
+
+/**
  * Formats a YYYY-MM-DD date string to MM-DD-YYYY for display
  */
 export function formatDateDisplay(dateStr: string | null | undefined): string {

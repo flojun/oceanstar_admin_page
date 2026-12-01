@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { getDynamicReceiptDateStr } from '@/lib/serverTimeUtils';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
-import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE } from '@/lib/timeUtils';
+import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE, agencyDayRuleError } from '@/lib/timeUtils';
 import { stripRescheduleMarkers, withAppliedDateMarker, readRescheduleChange } from '@/lib/rescheduleNote';
 import { ADMIN_ONLY_PICKUP } from '@/lib/voucherFiles';
 
@@ -238,6 +238,10 @@ export async function createAgencyReservation(input: ReservationInsert) {
         const m = paxStr.match(/\d+/);
         if (m) newPaxNum = parseInt(m[0], 10);
 
+        // 일요일 불가, 선셋은 월~목만 (agencyDayRuleError 설명 참고)
+        const dayError = agencyDayRuleError(reservation.tour_date, reservation.option);
+        if (dayError) return { success: false, error: dayError };
+
         const capError = await checkCapacity(reservation.tour_date, reservation.option, newPaxNum);
         if (capError) return { success: false, error: capError };
 
@@ -347,6 +351,11 @@ export async function updateAgencyReservation(id: string, input: ReservationUpda
         const dateChanged = !!updates.tour_date && updates.tour_date !== existing.tour_date;
         const optionChanged = !!updates.option && updates.option !== existing.option;
         const paxChanged = !!updates.pax && updates.pax !== existing.pax;
+        // 날짜·부를 바꿀 때만 요일 규칙을 본다 (옛 일요일 예약의 이름·픽업 수정은 막지 않는다)
+        if (dateChanged || optionChanged) {
+            const dayError = agencyDayRuleError(newTourDate, newOption);
+            if (dayError) return { success: false, error: dayError };
+        }
         if (dateChanged || optionChanged || paxChanged) {
             let newPaxNum = 0;
             const m = (updates.pax || existing.pax || "0").match(/\d+/);
@@ -548,8 +557,8 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
                 "2부": 0,
             };
 
-            // 3부 is open Tue, Wed, Thu (2, 3, 4)
-            if (dayOfWeek >= 2 && dayOfWeek <= 4) {
+            // 3부(선셋)는 월·화·수·목 (agencyDayRuleError 와 같은 요일)
+            if (dayOfWeek >= 1 && dayOfWeek <= 4) {
                 slots["3부"] = 0;
             }
 
