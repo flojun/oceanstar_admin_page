@@ -123,14 +123,23 @@ function optionsForSameTour(option: string): string[] {
 // tour_settings 가 비어 있을 때만 쓰는 값 (예전 하드코딩 기준)
 const FALLBACK_CAPACITY: Record<string, number> = { morning1: 35, morning2: 35, sunset: 25, private: 35 };
 
-/** tour_id → 정원(max_capacity). DB 값을 우선하고 없으면 FALLBACK_CAPACITY */
+/**
+ * ── 여행사 전용 정원 (2026-11-30 결정) ──────────────────────────────────
+ * 여행사 사이트에서만 쓰는 정원. tour_settings(고객 웹사이트·관리자 기준)보다
+ * 우선한다. 선셋은 배 전체(모든 출처 예약 합계)가 24명이 되면 여행사 사이트에서
+ * 마감으로 보고 더 받지 않는다. 고객 웹사이트의 선셋 정원(tour_settings)은 그대로다.
+ * ──────────────────────────────────────────────────────────────────────
+ */
+const AGENCY_CAPACITY_OVERRIDE: Record<string, number> = { sunset: 24 };
+
+/** tour_id → 여행사 사이트 정원. 여행사 전용 정원 > tour_settings.max_capacity > FALLBACK_CAPACITY */
 async function getCapacities(supabase: ReturnType<typeof getSupabase>): Promise<Record<string, number>> {
     const caps: Record<string, number> = { ...FALLBACK_CAPACITY };
     const { data } = await supabase.from('tour_settings').select('tour_id, max_capacity');
     for (const row of data || []) {
         if (row.tour_id && row.max_capacity) caps[row.tour_id] = row.max_capacity;
     }
-    return caps;
+    return { ...caps, ...AGENCY_CAPACITY_OVERRIDE };
 }
 
 /**
