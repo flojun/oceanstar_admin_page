@@ -307,7 +307,8 @@ export async function cancelAgencyReservation(id: string, reserverName: string) 
         if (!isAgencyCancelOpen(before.tour_date)) {
             return {
                 success: false,
-                error: `투어일 ${AGENCY_CANCEL_DAYS_BEFORE}일 전까지만 취소요청을 보낼 수 있습니다. 이후 취소는 오션스타로 직접 연락해 주세요.`,
+                // 화면의 '취소 불가' 안내(LATE_CANCEL_NOTICE)와 같은 말로 맞춘다.
+                error: `투어일 ${AGENCY_CANCEL_DAYS_BEFORE}일 전이 지나 사이트에서는 취소요청을 할 수 없습니다. 카톡으로 취소요청 부탁드립니다.`,
             };
         }
 

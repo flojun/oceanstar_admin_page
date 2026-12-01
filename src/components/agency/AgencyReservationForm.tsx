@@ -5,6 +5,7 @@ import { Loader2, X } from "lucide-react";
 import { Reservation, ReservationStatus } from "@/types/reservation";
 import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation } from "@/actions/agency";
 import { PICKUP_LOCATIONS } from "@/constants/pickupLocations";
+import { isAgencyCancelOpen } from "@/lib/timeUtils";
 
 /**
  * 여행사 예약 등록·수정 패널. 예약관리와 명단보기가 같은 패널을 쓴다.
@@ -246,6 +247,32 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                 </div>
             </div>
         </div>
+    );
+}
+
+/** 기한(투어 2일 전)이 지난 예약의 취소 버튼을 눌렀을 때 띄우는 안내 */
+export const LATE_CANCEL_NOTICE = "카톡으로 취소요청 부탁드립니다.";
+
+/**
+ * 예약관리·명단보기 공용 취소 버튼.
+ * 기한 안: 빨간 '취소' → 취소요청. 기한 지남: 회색 '취소 불가' → 누르면 카톡 안내만 띄운다.
+ */
+export function AgencyCancelButton({ reservation, onCancel }: {
+    reservation: Pick<Reservation, "tour_date">;
+    onCancel: () => void;
+}) {
+    if (isAgencyCancelOpen(reservation.tour_date)) {
+        return (
+            <button onClick={onCancel} className="px-2.5 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-100 rounded transition" title="취소 요청">취소</button>
+        );
+    }
+    return (
+        <button
+            type="button"
+            onClick={() => alert(LATE_CANCEL_NOTICE)}
+            className="px-2.5 py-1.5 text-xs font-bold text-gray-500 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded transition"
+            title={LATE_CANCEL_NOTICE}
+        >취소 불가</button>
     );
 }
 
