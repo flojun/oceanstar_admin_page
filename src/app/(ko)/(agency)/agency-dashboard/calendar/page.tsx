@@ -76,6 +76,8 @@ export default function AgencyCalendarPage() {
     );
 
     const blanks = Array.from({ length: monthStart.getDay() });
+    // 마지막 주를 토요일까지 채워 격자가 끊기지 않게 한다.
+    const trailing = Array.from({ length: (7 - ((blanks.length + days.length) % 7)) % 7 });
 
     return (
         <div className="space-y-4">
@@ -85,7 +87,7 @@ export default function AgencyCalendarPage() {
                     <button
                         onClick={() => setCurrentMonth(new Date(today + "T12:00:00"))}
                         className="px-3 py-1.5 text-xs font-bold bg-indigo-50 text-indigo-700 rounded-md hover:bg-indigo-100"
-                    >이번 달</button>
+                    >이번 달 바로가기</button>
                     {(loading || availabilityLoading) && <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />}
                 </div>
                 <div className="order-1 sm:order-2 flex items-center justify-center gap-2">
@@ -104,19 +106,21 @@ export default function AgencyCalendarPage() {
                 </div>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="grid grid-cols-7 border-b border-indigo-100 bg-indigo-50/50">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-300 overflow-hidden">
+                <div className="grid grid-cols-7 bg-gray-100 border-b border-gray-300">
                     {["일", "월", "화", "수", "목", "금", "토"].map((d, i) => (
-                        <div key={d} className={cn("py-2 text-center text-sm font-bold",
+                        <div key={d} className={cn("py-2.5 text-center text-sm font-extrabold",
                             i === 0 ? "text-red-500" : i === 6 ? "text-blue-600" : "text-gray-700")}>{d}</div>
                     ))}
                 </div>
-                <div className="grid grid-cols-7">
-                    {blanks.map((_, i) => <div key={`b${i}`} className="border-b border-r border-gray-100 bg-gray-50/40" />)}
+                {/* gap-px + 회색 바탕 = 칸 사이에 또렷한 1px 선 */}
+                <div className="grid grid-cols-7 gap-px bg-gray-300">
+                    {blanks.map((_, i) => <div key={`b${i}`} className="bg-gray-50" />)}
                     {days.map(day => {
                         const dateStr = format(day, "yyyy-MM-dd");
                         const isPast = dateStr < today;
                         const isTodayCell = dateStr === today;
+                        const dow = day.getDay();
                         const own = ownPaxByDate[dateStr] || {};
                         const avail = isPast ? {} : (availability[dateStr] || {});
                         const options = Array.from(new Set([...Object.keys(avail), ...Object.keys(own)])).sort(compareOption);
@@ -126,28 +130,40 @@ export default function AgencyCalendarPage() {
                                 key={dateStr}
                                 onClick={() => router.push(`/agency-dashboard/list?date=${dateStr}`)}
                                 className={cn(
-                                    "relative border-b border-r border-gray-100 p-1 sm:p-1.5 min-h-[88px] sm:min-h-[112px] text-left flex flex-col hover:bg-indigo-50/60 transition-colors",
-                                    isPast && "bg-gray-50/60",
-                                    isTodayCell && "bg-red-50/60 ring-1 ring-inset ring-red-300"
+                                    "relative p-1 sm:p-2 min-h-[92px] sm:min-h-[124px] text-left flex flex-col transition-colors",
+                                    isPast ? "bg-gray-50 hover:bg-gray-100" : "bg-white hover:bg-indigo-50",
+                                    isTodayCell && "bg-indigo-50/70 ring-2 ring-inset ring-indigo-500"
                                 )}
                             >
-                                <span className={cn("text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full mx-auto",
-                                    isTodayCell ? "bg-indigo-600 text-white" : isPast ? "text-gray-400" : "text-gray-700")}>
+                                <span className={cn("text-xs sm:text-sm font-extrabold w-7 h-7 flex items-center justify-center rounded-full mx-auto",
+                                    isTodayCell ? "bg-indigo-600 text-white shadow"
+                                        : isPast ? "text-gray-400"
+                                            : dow === 0 ? "text-red-500" : dow === 6 ? "text-blue-600" : "text-gray-800")}>
                                     {format(day, "d")}
                                 </span>
-                                <div className="flex flex-col gap-0.5 mt-0.5 w-full">
+                                <div className="flex flex-col gap-1 mt-1 w-full">
                                     {options.map(option => {
                                         const pax = own[option] || 0;
                                         const status = avail[option];
                                         return (
-                                            <div key={option} className="flex items-center justify-between gap-1 text-[10px] sm:text-xs leading-tight">
+                                            <div
+                                                key={option}
+                                                className={cn(
+                                                    "flex items-center justify-between gap-1 rounded-md border px-1 sm:px-1.5 py-0.5 sm:py-1 text-[11px] sm:text-xs leading-tight",
+                                                    pax > 0
+                                                        ? (isPast ? "bg-gray-100 border-gray-300" : "bg-indigo-50 border-indigo-200")
+                                                        : "bg-white border-gray-200"
+                                                )}
+                                            >
                                                 <span className="flex items-center gap-1 min-w-0">
                                                     {status && <span className={cn("sm:hidden w-2 h-2 rounded-full shrink-0", availabilityDotClass(status))} />}
-                                                    <span className={cn("font-bold", isPast ? "text-gray-400" : "text-gray-700")}>{option}</span>
-                                                    {pax > 0 && <span className="font-extrabold text-indigo-700">{pax}명</span>}
+                                                    <span className={cn("font-bold", isPast ? "text-gray-500" : "text-gray-800")}>{option}</span>
+                                                    {pax > 0 && (
+                                                        <span className={cn("font-extrabold", isPast ? "text-gray-600" : "text-indigo-700")}>{pax}명</span>
+                                                    )}
                                                 </span>
                                                 {status && (
-                                                    <span className={cn("hidden sm:inline-flex px-1.5 py-0.5 rounded font-bold whitespace-nowrap", availabilityBadgeClass(status))}>
+                                                    <span className={cn("hidden sm:inline-flex px-1.5 py-0.5 rounded text-[11px] font-bold whitespace-nowrap", availabilityBadgeClass(status))}>
                                                         {status}
                                                     </span>
                                                 )}
@@ -158,6 +174,7 @@ export default function AgencyCalendarPage() {
                             </button>
                         );
                     })}
+                    {trailing.map((_, i) => <div key={`t${i}`} className="bg-gray-50" />)}
                 </div>
             </div>
 
