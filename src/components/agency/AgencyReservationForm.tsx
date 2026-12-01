@@ -45,7 +45,8 @@ function formFromReservation(res: Reservation): FormState {
         adults: a,
         children: c,
         infants: i,
-        option: res.option || "1부",
+        // 예전에 '선셋' 으로 저장된 건도 선셋(=3부) 칸이 선택돼 열리게
+        option: res.option === "선셋" ? "3부" : (res.option || "1부"),
         pickup_location: res.pickup_location || "",
         contact: res.contact || "",
         note: res.note?.replace(/\(성\d+, 아\d+, 유\d+\)\s*/g, "") || "",
@@ -172,7 +173,8 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                                 >
                                     <option value="1부">1부</option>
                                     <option value="2부">2부</option>
-                                    <option value="선셋">선셋</option>
+                                    {/* 창에는 '선셋', DB 에는 '3부' (actions/agency.ts toDbOption 설명 참고) */}
+                                    <option value="3부">선셋</option>
                                     <option value="프라이빗">프라이빗</option>
                                 </select>
                             </div>
@@ -242,7 +244,7 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                 <div className="p-5 border-t border-gray-200 bg-gray-50 flex gap-3">
                     <button type="button" onClick={onClose} className="flex-1 py-3 text-sm font-bold text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition">취소</button>
                     <button type="submit" form="reservation-form" disabled={formLoading} className="flex-[2] py-3 text-sm font-bold text-white bg-indigo-600 rounded-lg flex justify-center items-center gap-2 hover:bg-indigo-700 shadow-sm transition disabled:opacity-50">
-                        {formLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "저장 완료 (마감 점검)"}
+                        {formLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "저장"}
                     </button>
                 </div>
             </div>

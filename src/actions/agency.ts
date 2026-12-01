@@ -90,13 +90,61 @@ export async function getAgencySession() {
     }
 }
 
-// 옵션명 → tour_id 매핑
+/**
+ * ── 선셋 표기 규칙 (2026-11-30 결정) ─────────────────────────────────────
+ * 여행사 예약 창(AgencyReservationForm)에는 "선셋" 이라고 보여주지만,
+ * DB reservations.option 에는 관리자·OTA 예약과 같은 "3부" 로 저장한다.
+ * 관리자 명단·배차·정산 등은 "3부" 를 기준으로 묶기 때문이다.
+ * 그래서 여행사 액션(등록·수정)은 저장 전에 반드시 toDbOption() 을 거친다.
+ * 이 규칙 전에 "선셋" 으로 저장된 3건은 같은 날 "3부" 로 바꿨다.
+ * ──────────────────────────────────────────────────────────────────────
+ */
+function toDbOption<T extends string | null | undefined>(option: T): T {
+    return (option === "선셋" ? "3부" : option) as T;
+}
+
+// 옵션명 → tour_id. "선셋" 은 위 규칙대로 저장 전에 "3부" 로 바뀌지만, 혹시 남은
+// "선셋" 행이 있어도 같은 배로 세도록 정원·가용 계산에서는 함께 묶어 둔다.
 const OPTION_TO_TOUR_ID: Record<string, string> = {
     '1부': 'morning1',
     '2부': 'morning2',
     '3부': 'sunset',
+    '선셋': 'sunset',
     '프라이빗': 'private',
 };
+
+/** 같은 배(tour_id)에 해당하는 모든 옵션 표기. 모르는 옵션이면 자기 자신만 */
+function optionsForSameTour(option: string): string[] {
+    const tourId = OPTION_TO_TOUR_ID[option];
+    if (!tourId) return [option];
+    return Object.keys(OPTION_TO_TOUR_ID).filter(o => OPTION_TO_TOUR_ID[o] === tourId);
+}
+
+// tour_settings 가 비어 있을 때만 쓰는 값 (예전 하드코딩 기준)
+const FALLBACK_CAPACITY: Record<string, number> = { morning1: 35, morning2: 35, sunset: 25, private: 35 };
+
+/** tour_id → 정원(max_capacity). DB 값을 우선하고 없으면 FALLBACK_CAPACITY */
+async function getCapacities(supabase: ReturnType<typeof getSupabase>): Promise<Record<string, number>> {
+    const caps: Record<string, number> = { ...FALLBACK_CAPACITY };
+    const { data } = await supabase.from('tour_settings').select('tour_id, max_capacity');
+    for (const row of data || []) {
+        if (row.tour_id && row.max_capacity) caps[row.tour_id] = row.max_capacity;
+    }
+    return caps;
+}
+
+/**
+ * 가용상태 배지. 기준 정원은 저장 때 막는 정원과 같은 tour_settings.max_capacity.
+ *   10명 이하 출발 미정 · 남은 자리 4석 이하(선셋 3석 이하) 마감 임박 · 정원이 차면 마감 · 나머지 예약 가능
+ * (예전 하드코딩 35/24명 기준의 '마감 임박' 폭을 그대로 옮겼다)
+ */
+function availabilityStatus(pax: number, capacity: number, isSunset: boolean): string {
+    const margin = isSunset ? 3 : 4;
+    if (pax <= 10) return "출발 미정";
+    if (pax >= capacity) return "마감";
+    if (capacity - pax <= margin) return "마감 임박";
+    return "예약 가능";
+}
 
 // Helper: Check if adding additionalPax to a specific date/option exceeds the max capacity.
 async function checkCapacity(tourDate: string, option: string, additionalPax: number, excludeId?: string): Promise<string | null> {
@@ -104,23 +152,16 @@ async function checkCapacity(tourDate: string, option: string, additionalPax: nu
 
     const supabase = getSupabase();
 
-    // 동적 max_capacity 조회
+    // 동적 max_capacity 조회 (선셋은 "선셋"·"3부" 모두 sunset 정원)
     const tourId = OPTION_TO_TOUR_ID[option];
-    let limit = 35; // fallback
-    if (tourId) {
-        const { data: setting } = await supabase
-            .from('tour_settings')
-            .select('max_capacity')
-            .eq('tour_id', tourId)
-            .single();
-        if (setting?.max_capacity) limit = setting.max_capacity;
-    }
+    const caps = await getCapacities(supabase);
+    const limit = (tourId && caps[tourId]) || 35;
 
     let query = supabase
         .from("reservations")
         .select("pax")
         .eq("tour_date", tourDate)
-        .eq("option", option)
+        .in("option", optionsForSameTour(option))
         .not("status", "in", '("취소","취소요청")');
 
     if (excludeId) {
@@ -172,9 +213,12 @@ function pickAgencyEditable(input: Record<string, unknown>) {
     return out;
 }
 
-export async function createAgencyReservation(reservation: ReservationInsert) {
+export async function createAgencyReservation(input: ReservationInsert) {
     const session = await getAgencySession();
     if (!session.id) return { success: false, error: "Unauthorized" };
+
+    // 창에서 고른 "선셋" 은 DB 에 "3부" 로 저장한다 (toDbOption 설명 참고)
+    const reservation: ReservationInsert = { ...input, option: toDbOption(input.option) };
 
     try {
         // Validation: Capacity Check
@@ -220,9 +264,14 @@ export async function createAgencyReservation(reservation: ReservationInsert) {
     }
 }
 
-export async function updateAgencyReservation(id: string, updates: ReservationUpdate) {
+export async function updateAgencyReservation(id: string, input: ReservationUpdate) {
     const session = await getAgencySession();
     if (!session.id) return { success: false, error: "Unauthorized" };
+
+    // 창에서 고른 "선셋" 은 DB 에 "3부" 로 저장한다 (toDbOption 설명 참고)
+    const updates: ReservationUpdate = input.option === undefined
+        ? input
+        : { ...input, option: toDbOption(input.option) };
 
     try {
         const supabase = getSupabase();
@@ -369,6 +418,9 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
 
         if (error) throw error;
 
+        // 배지 기준 정원도 저장 때 쓰는 정원(tour_settings)과 같은 값을 쓴다.
+        const caps = await getCapacities(supabase);
+
         // Create an array of all dates between startDate and endDate
         const results = [];
         // Parse as local noon to avoid UTC midnight causing day shift (e.g. in UTC-10)
@@ -406,13 +458,15 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
             if (daysData.length > 0) {
                 for (const row of daysData) {
                     if (!row.option) continue;
+                    // "선셋" 으로 들어온 여행사 예약도 3부(선셋) 칸에 더한다
+                    const slotKey = row.option === "선셋" ? "3부" : row.option;
 
                     // If it's a 3부 booking on an exceptional day, open the slot
-                    if (row.option === "3부" && slots["3부"] === undefined) {
+                    if (slotKey === "3부" && slots["3부"] === undefined) {
                         slots["3부"] = 0;
                     }
 
-                    if (slots[row.option] !== undefined) {
+                    if (slots[slotKey] !== undefined) {
                         let paxNum = 0;
                         if (row.pax) {
                             const match = row.pax.match(/\d+/);
@@ -420,31 +474,17 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
                                 paxNum = parseInt(match[0], 10);
                             }
                         }
-                        slots[row.option] += paxNum;
+                        slots[slotKey] += paxNum;
                     }
                 }
             }
 
-            // Calculate statuses
+            // Calculate statuses (정원은 tour_settings.max_capacity)
             const availability = Object.keys(slots).map(option => {
-                const currentPax = slots[option];
-                let statusText = "출발 미정";
-
-                if (option === "3부" || option === "선셋") {
-                    if (currentPax <= 10) statusText = "출발 미정";
-                    else if (currentPax <= 21) statusText = "예약 가능";
-                    else if (currentPax <= 24) statusText = "마감 임박";
-                    else statusText = "마감";
-                } else {
-                    if (currentPax <= 10) statusText = "출발 미정";
-                    else if (currentPax <= 31) statusText = "예약 가능";
-                    else if (currentPax <= 35) statusText = "마감 임박";
-                    else statusText = "마감";
-                }
-
+                const tourId = OPTION_TO_TOUR_ID[option];
                 return {
                     option,
-                    status: statusText
+                    status: availabilityStatus(slots[option], (tourId && caps[tourId]) || 35, tourId === "sunset"),
                 };
             });
 
