@@ -14,6 +14,8 @@ import {
     isClosedReservation,
     compareOption,
     shiftDateStr,
+    usePickupTimes,
+    pickupWithTime,
 } from "@/components/agency/agencyData";
 import { AgencyReservationForm, AgencyCancelButton, requestAgencyCancel } from "@/components/agency/AgencyReservationForm";
 
@@ -36,6 +38,7 @@ function AgencyListInner() {
     const [search, setSearch] = useState("");
 
     const { reservations, loading, error, reload } = useAgencyReservations();
+    const pickupTimes = usePickupTimes();
 
     // 수정 패널 (예약관리와 같은 패널을 쓴다)
     const [editing, setEditing] = useState<Reservation | null>(null);
@@ -175,6 +178,7 @@ function AgencyListInner() {
                             rows={section.rows}
                             onEdit={setEditing}
                             onCancel={handleCancel}
+                            pickupTimes={pickupTimes}
                         />
                     ))}
 
@@ -185,6 +189,7 @@ function AgencyListInner() {
                             rows={[...closedRows].sort((a, b) => compareOption(a.option || "", b.option || ""))}
                             muted
                             showOption
+                            pickupTimes={pickupTimes}
                         />
                     )}
                 </>
@@ -202,7 +207,7 @@ function AgencyListInner() {
     );
 }
 
-function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCancel }: {
+function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCancel, pickupTimes }: {
     title: string;
     subtitle: string;
     rows: Reservation[];
@@ -211,6 +216,7 @@ function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCan
     /** 있으면 맨 오른쪽에 수정/취소 칸을 그린다 (취소 명단에는 넘기지 않는다) */
     onEdit?: (r: Reservation) => void;
     onCancel?: (r: Reservation) => void;
+    pickupTimes: Record<string, Record<string, string>>;
 }) {
     const hasActions = !!(onEdit || onCancel);
     return (
@@ -240,6 +246,7 @@ function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCan
                                 <td className="px-4 py-2.5 text-center">
                                     <span className={cn("inline-flex px-2 py-0.5 rounded text-[11px] font-bold border",
                                         r.status === "예약확정" ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                                            : r.status === "변경요청" ? "bg-amber-100 text-amber-800 border-amber-200"
                                             : muted ? "bg-red-50 text-red-600 border-red-100"
                                                 : "bg-gray-100 text-gray-700 border-gray-200")}>
                                         {r.status}
@@ -248,7 +255,7 @@ function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCan
                                 <td className={cn("px-4 py-2.5 text-center font-bold", muted ? "line-through" : "text-gray-900")}>{r.name}</td>
                                 {showOption && <td className="px-4 py-2.5 text-center font-bold">{r.option}</td>}
                                 <td className="px-4 py-2.5 text-center">{r.pax}</td>
-                                <td className="px-4 py-2.5 text-center">{r.pickup_location}</td>
+                                <td className="px-4 py-2.5 text-center">{pickupWithTime(r.pickup_location, r.option, pickupTimes)}</td>
                                 <td className="px-4 py-2.5 text-center text-xs">{r.contact}</td>
                                 {hasActions && (
                                     <td className="px-4 py-2">

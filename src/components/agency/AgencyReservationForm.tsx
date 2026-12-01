@@ -6,6 +6,8 @@ import { Reservation, ReservationStatus } from "@/types/reservation";
 import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation } from "@/actions/agency";
 import { PICKUP_LOCATIONS } from "@/constants/pickupLocations";
 import { isAgencyCancelOpen } from "@/lib/timeUtils";
+import { stripRescheduleMarkers } from "@/lib/rescheduleNote";
+import { usePickupTimes, pickupWithTime } from "@/components/agency/agencyData";
 
 /**
  * 여행사 예약 등록·수정 패널. 예약관리와 명단보기가 같은 패널을 쓴다.
@@ -25,20 +27,21 @@ const emptyForm = {
 };
 type FormState = typeof emptyForm;
 
-// 픽업: 목록에 없는 곳은 '직접 입력' 으로 받는다 (관리자 ReservationModal 과 같은 규칙)
-const DIRECT = "직접입력";
-const DIRECT_PLACEHOLDER = "[직접입력]"; // 직접 입력을 골랐지만 아직 비어 있는 상태
+// 픽업은 PICKUP_LOCATIONS 목록에서만 고른다 (직접 입력 없음)
 const isListedPickup = (v: string) => (PICKUP_LOCATIONS as readonly string[]).includes(v);
 
-/** 메모 앞의 "(성2, 아0, 유0)" 를 인원 칸으로 되돌린다 */
+// 저장할 때 메모 앞에 붙이는 인원 표기: "(성2)", "(성2, 아1)", "(성2, 아1, 유1)".
+// 예전 파서는 "(성2, 아0, 유0)" 세 칸짜리만 알아서, 실제 저장된 짧은 표기를 못 읽고
+// 인원을 성인 2명으로 열어 버렸다(그대로 저장하면 인원이 2명으로 바뀌고 표기가 겹쳤다).
+const PAX_PREFIX = /\(성(\d+)(?:,\s*아(\d+))?(?:,\s*유(\d+))?\)\s*/;
+
+/** 메모 앞의 인원 표기를 인원 칸으로 되돌린다. 표기가 없으면 pax("4명")를 성인으로 본다 */
 function formFromReservation(res: Reservation): FormState {
-    let a = 2, c = 0, i = 0;
-    const match = res.note?.match(/\(성(\d+), 아(\d+), 유(\d+)\)/);
-    if (match) {
-        a = parseInt(match[1]);
-        c = parseInt(match[2]);
-        i = parseInt(match[3]);
-    }
+    const match = res.note?.match(PAX_PREFIX);
+    const totalPax = parseInt((res.pax || "").replace(/[^0-9]/g, ""), 10);
+    const a = match ? parseInt(match[1]) : (Number.isFinite(totalPax) && totalPax > 0 ? totalPax : 2);
+    const c = match?.[2] ? parseInt(match[2]) : 0;
+    const i = match?.[3] ? parseInt(match[3]) : 0;
     return {
         name: res.name || "",
         tour_date: res.tour_date || "",
@@ -49,7 +52,8 @@ function formFromReservation(res: Reservation): FormState {
         option: res.option === "선셋" ? "3부" : (res.option || "1부"),
         pickup_location: res.pickup_location || "",
         contact: res.contact || "",
-        note: res.note?.replace(/\(성\d+, 아\d+, 유\d+\)\s*/g, "") || "",
+        // 인원 표기와 변경요청 표식([변경반영] …)은 여행사에게 메모로 보이지 않게 뗀다
+        note: stripRescheduleMarkers(res.note).replace(new RegExp(PAX_PREFIX.source, "g"), "").trim(),
     };
 }
 
@@ -74,6 +78,10 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
         mode === "edit" && reservation ? formFromReservation(reservation) : emptyForm);
     const [formLoading, setFormLoading] = useState(false);
     const isSubmitting = useRef(false);
+    const pickupTimes = usePickupTimes();
+    // 옛 예약의 목록 밖 픽업(예: '소화전')은 그대로 고를 수 있게 남겨 둔다
+    const originalPickup = (mode === "edit" && reservation?.pickup_location) || "";
+    const legacyPickup = originalPickup && !isListedPickup(originalPickup) ? originalPickup : "";
 
     // 패널이 떠 있는 동안 배경 스크롤을 막는다 (모바일 사파리 등).
     useEffect(() => {
@@ -84,8 +92,8 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         const pickup = formData.pickup_location.trim();
-        if (!pickup || pickup === DIRECT_PLACEHOLDER) {
-            alert("픽업 위치를 선택하거나 직접 입력해 주세요.");
+        if (!pickup) {
+            alert("픽업 위치를 선택해 주세요.");
             return;
         }
         if (isSubmitting.current) return;
@@ -121,7 +129,11 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                 : undefined;
 
         if (result?.success) {
-            alert(mode === "add" ? "성공적으로 예약이 등록되었습니다." : "예약이 성공적으로 수정되었습니다.");
+            alert(
+                mode === "add" ? "성공적으로 예약이 등록되었습니다."
+                    : "unchanged" in result && result.unchanged ? "바뀐 내용이 없습니다."
+                        : "수정 내용이 접수되었습니다.\n오션스타 확인 후 '예약확정'으로 바뀝니다. (그 전까지 상태: 변경요청)"
+            );
             onClose();
             onSaved();
         } else {
@@ -199,32 +211,22 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                             </div>
                         </div>
 
-                        {/* 관리자 예약추가와 같은 방식: 목록에서 고르고, 없으면 '직접 입력...' 으로 칸을 연다 */}
+                        {/* 정해진 픽업 장소 목록에서만 고른다(직접 입력 칸 없음, 2026-11-30 결정).
+                            목록에 없는 장소로 저장된 옛 예약은 그 값을 '(기존)' 으로 한 줄 더 보여 줘서
+                            다른 칸만 고쳐 저장해도 픽업이 지워지거나 바뀌지 않게 한다. */}
                         <div className="space-y-1">
                             <label className="block text-sm font-bold text-gray-700">픽업 위치 <span className="text-red-500">*</span></label>
                             <select
                                 required
-                                value={isListedPickup(formData.pickup_location) ? formData.pickup_location : formData.pickup_location === "" ? "" : DIRECT}
-                                onChange={e => setFormData({
-                                    ...formData,
-                                    pickup_location: e.target.value === DIRECT ? DIRECT_PLACEHOLDER : e.target.value,
-                                })}
+                                value={formData.pickup_location}
+                                onChange={e => setFormData({ ...formData, pickup_location: e.target.value })}
                                 className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white"
                             >
                                 <option value="">픽업 위치를 선택하세요</option>
-                                {PICKUP_LOCATIONS.map(loc => <option key={loc} value={loc}>{loc}</option>)}
-                                <option value={DIRECT}>직접 입력...</option>
+                                {/* 위에서 고른 부의 픽업 시각을 붙여 보여준다(저장 값은 장소명만). 선셋·프라이빗은 시각 없음 */}
+                                {PICKUP_LOCATIONS.map(loc => <option key={loc} value={loc}>{pickupWithTime(loc, formData.option, pickupTimes)}</option>)}
+                                {legacyPickup && <option value={legacyPickup}>{legacyPickup} (기존)</option>}
                             </select>
-                            {!isListedPickup(formData.pickup_location) && formData.pickup_location !== "" && (
-                                <input
-                                    required
-                                    autoFocus
-                                    value={formData.pickup_location === DIRECT_PLACEHOLDER ? "" : formData.pickup_location}
-                                    onChange={e => setFormData({ ...formData, pickup_location: e.target.value || DIRECT_PLACEHOLDER })}
-                                    placeholder="장소명을 직접 입력하세요"
-                                    className="w-full text-sm p-3 border border-indigo-300 bg-indigo-50 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition"
-                                />
-                            )}
                         </div>
                         <div className="space-y-1">
                             <label className="block text-sm font-bold text-gray-700">담당자 인솔(연락처) <span className="text-red-500">*</span></label>

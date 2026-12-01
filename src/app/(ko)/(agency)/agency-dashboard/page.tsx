@@ -5,6 +5,7 @@ import { Reservation } from "@/types/reservation";
 import { getAgencyAvailabilityWeekly } from "@/actions/agency";
 import { Plus, Calendar as CalIcon, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { AgencyReservationForm, AgencyCancelButton, requestAgencyCancel } from "@/components/agency/AgencyReservationForm";
+import { usePickupTimes, pickupWithTime } from "@/components/agency/agencyData";
 
 export default function AgencyDashboardPage() {
     const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -29,6 +30,7 @@ export default function AgencyDashboardPage() {
     const [formMode, setFormMode] = useState<'add' | 'edit'>('add');
     const [editing, setEditing] = useState<Reservation | null>(null);
     const [agencyName, setAgencyName] = useState<string>("여행사");
+    const pickupTimes = usePickupTimes();
 
     const fetchReservations = async () => {
         setLoading(true);
@@ -118,6 +120,8 @@ export default function AgencyDashboardPage() {
         result = result.filter(r => ['취소', '취소요청'].includes(r.status));
     } else if (sortFilter === "STATUS_CONFIRMED") {
         result = result.filter(r => r.status === '예약확정');
+    } else if (sortFilter === "STATUS_CHANGE") {
+        result = result.filter(r => r.status === '변경요청');
     } else if (sortFilter === "STATUS_PENDING") {
         result = result.filter(r => r.status === '예약대기' || r.status === '대기');
     } else if (sortFilter === "TODAY_LIST") {
@@ -245,6 +249,7 @@ export default function AgencyDashboardPage() {
                             <option value="STATUS_CONFIRMED">예약확정 (보기)</option>
                             <option value="STATUS_CANCELLED">예약취소 (보기)</option>
                             <option value="STATUS_PENDING">예약대기 (보기)</option>
+                            <option value="STATUS_CHANGE">변경요청 (보기)</option>
                         </select>
                         {(filterDate || sortFilter !== "RECEIPT_DESC") && (
                             <button onClick={() => { setFilterDate(""); setSortFilter("RECEIPT_DESC"); }} className="px-3 text-xs font-bold text-gray-500 bg-white border border-gray-300 hover:bg-gray-100 rounded-md transition whitespace-nowrap">초기화</button>
@@ -297,6 +302,7 @@ export default function AgencyDashboardPage() {
                                     const isCancelled = ['취소', '취소요청'].includes(res.status);
                                     let statusColor = "bg-gray-100 text-gray-700";
                                     if(res.status === '예약확정') statusColor = "bg-emerald-100 text-emerald-800 border-emerald-200";
+                                    if(res.status === '변경요청') statusColor = "bg-amber-100 text-amber-800 border-amber-200";
                                     if(isCancelled) statusColor = "bg-red-50 text-red-600 border-red-100 line-through";
 
                                     return (
@@ -310,7 +316,7 @@ export default function AgencyDashboardPage() {
                                             <td className="px-5 py-3 font-bold text-gray-800 tracking-tight">{res.tour_date.replace(/-/g, '.')}</td>
                                             <td className="px-5 py-3 text-center text-gray-600 text-xs font-medium">{res.pax}</td>
                                             <td className="px-5 py-3 font-bold text-indigo-700">{res.option}</td>
-                                            <td className="px-5 py-3 text-center text-gray-600 truncate max-w-[200px]" title={res.pickup_location}>{res.pickup_location}</td>
+                                            <td className="px-5 py-3 text-center text-gray-600 truncate max-w-[200px]" title={res.pickup_location}>{pickupWithTime(res.pickup_location, res.option, pickupTimes)}</td>
                                             <td className="px-5 py-3 text-gray-600 text-xs font-medium font-mono">{res.contact}</td>
                                             <td className="px-5 py-2 text-center flex items-center justify-center gap-1.5 min-w-[100px]">
                                                 {!isCancelled && (

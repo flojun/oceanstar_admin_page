@@ -146,7 +146,7 @@ export async function resolveVoucherFile(pickupLocation: string, option: string,
 }
 
 /** 홈페이지 예약 화면엔 숨기는(=pickup_locations 에 없는) 관리자 전용 픽업 장소의 1·2부 시각 */
-const ADMIN_ONLY_PICKUP: Record<string, { time_1: string; time_2: string }> = {
+export const ADMIN_ONLY_PICKUP: Record<string, { time_1: string; time_2: string }> = {
     HIE: { time_1: '07:40', time_2: '10:40' },
 };
 

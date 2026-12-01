@@ -2,6 +2,43 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Reservation } from "@/types/reservation";
+import { getAgencyPickupTimes } from "@/actions/agency";
+
+type PickupTimes = Record<string, Record<string, string>>;
+
+/** 장소별 1·2부 픽업 시각을 한 번 받아 둔다 (선셋·프라이빗은 아직 없음) */
+export function usePickupTimes(): PickupTimes {
+    const [times, setTimes] = useState<PickupTimes>({});
+    useEffect(() => {
+        let alive = true;
+        getAgencyPickupTimes()
+            .then(t => { if (alive) setTimes(t); })
+            .catch(e => console.error("pickup times fetch error", e));
+        return () => { alive = false; };
+    }, []);
+    return times;
+}
+
+/** 여행사 화면에서 약어 옆에 붙여 보여줄 영문 호텔명 (저장 값은 약어 그대로) */
+export const AGENCY_PICKUP_LABELS: Record<string, string> = {
+    HIE: "HIE (Holiday Inn Express)",
+    HGI: "HGI (Hilton Garden Inn)",
+    HP: "HP (Hyatt Place)",
+    WR: "WR (Waikiki Resort)",
+};
+
+/**
+ * 여행사 화면용 픽업 표시. "HGI" + 1부 → "HGI (Hilton Garden Inn) · 7:30", "HM" + 2부 → "HM · 10:35".
+ * 시각을 모르면(선셋·프라이빗·목록 밖 장소) 이름만. 장소에 관리자가 "HM (2:35)" 처럼
+ * 시간을 적어 둔 경우는 그 값이 우선이라 그대로 둔다.
+ */
+export function pickupWithTime(location: string | null | undefined, option: string | null | undefined, times: PickupTimes): string {
+    const loc = (location || "").trim();
+    if (!loc || loc.includes("(")) return loc;
+    const label = AGENCY_PICKUP_LABELS[loc] ?? loc;
+    const time = option ? times[loc]?.[option] : undefined;
+    return time ? `${label} · ${time}` : label;
+}
 
 /** 여행사 화면에서 "닫힌 예약"으로 보는 상태. 인원 합계·가용 계산에서 빠진다. */
 export const AGENCY_CLOSED_STATUSES = ["취소", "취소요청"];

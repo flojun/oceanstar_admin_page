@@ -8,6 +8,8 @@ import jwt from "jsonwebtoken";
 import { getDynamicReceiptDateStr } from '@/lib/serverTimeUtils';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE } from '@/lib/timeUtils';
+import { stripRescheduleMarkers, withAppliedDateMarker, readRescheduleChange } from '@/lib/rescheduleNote';
+import { ADMIN_ONLY_PICKUP } from '@/lib/voucherFiles';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -273,6 +275,27 @@ export async function createAgencyReservation(input: ReservationInsert) {
     }
 }
 
+/**
+ * ── 여행사 예약 수정 = 변경요청 (2026-11-30 결정) ───────────────────────────
+ * 여행사가 수정하면 내용은 바로 저장하되 상태를 '변경요청' 으로 바꾼다.
+ *  - 바뀌기 전 날짜·픽업은 note 의 [변경반영] 표식에 남긴다(OTA 변경과 같은 표식).
+ *    관리자 변경요청 화면이 이 표식으로 "옛 값 ➜ 새 값" 을 보여주고, [승인 완료] 가
+ *    표식을 지우고 '예약확정' 으로 닫는다. 여행사 화면은 같은 행의 상태를 그대로 읽으므로
+ *    승인되면 여행사 쪽도 '예약확정' 으로 보인다.
+ *  - 승인 전에 여러 번 고치면 처음(마지막 확정) 값을 표식에 그대로 둔다.
+ *  - 무엇이 바뀌었는지는 Discord 알림과 관리자 종 알림 메시지에 적는다.
+ *  - 아무것도 안 바뀌었으면 상태도 건드리지 않는다.
+ * ──────────────────────────────────────────────────────────────────────
+ */
+const AGENCY_CHANGE_LABELS: [keyof ReservationUpdate, string][] = [
+    ["name", "예약자명"],
+    ["tour_date", "투어 날짜"],
+    ["option", "옵션"],
+    ["pax", "인원"],
+    ["pickup_location", "픽업"],
+    ["contact", "담당자·연락처"],
+];
+
 export async function updateAgencyReservation(id: string, input: ReservationUpdate) {
     const session = await getAgencySession();
     if (!session.id) return { success: false, error: "Unauthorized" };
@@ -284,54 +307,95 @@ export async function updateAgencyReservation(id: string, input: ReservationUpda
 
     try {
         const supabase = getSupabase();
-        // Validation: Check capacity if date, option, or pax changed
-        if (updates.tour_date || updates.option || updates.pax) {
-            // Need to know existing details first
-            const { data: existing, error: existErr } = await supabase
-                .from("reservations")
-                .select("id, pax, tour_date, option")
-                .eq("id", id)
-                .single();
 
-            if (existErr) throw existErr;
+        const { data: existing, error: existErr } = await supabase
+            .from("reservations")
+            .select("id, status, name, tour_date, option, pax, pickup_location, contact, note")
+            .eq("id", id)
+            .eq("agency_id", session.id) // Partners may only touch their own bookings
+            .maybeSingle();
 
-            const newTourDate = updates.tour_date || existing.tour_date;
-            const newOption = updates.option || existing.option;
-            const newPaxStr = updates.pax || existing.pax || "0";
-
-            const dateChanged = updates.tour_date && updates.tour_date !== existing.tour_date;
-            const optionChanged = updates.option && updates.option !== existing.option;
-            const paxChanged = updates.pax && updates.pax !== existing.pax;
-
-            if (dateChanged || optionChanged || paxChanged) {
-                let newPaxNum = 0;
-                const m = newPaxStr.match(/\d+/);
-                if (m) newPaxNum = parseInt(m[0], 10);
-
-                const capError = await checkCapacity(newTourDate, newOption, newPaxNum, id);
-                if (capError) return { success: false, error: capError };
-            }
+        if (existErr) throw existErr;
+        if (!existing) return { success: false, error: "예약을 찾을 수 없습니다." };
+        if (existing.status === "취소" || existing.status === "취소요청") {
+            return { success: false, error: "취소 또는 취소요청 상태인 예약은 수정할 수 없습니다." };
         }
+
+        // 여행사가 보내온 메모에 섞여 들어온 표식은 떼고 비교·저장한다.
+        const oldNote = stripRescheduleMarkers(existing.note);
+        const newNote = updates.note === undefined ? oldNote : stripRescheduleMarkers(updates.note);
+
+        const changes: string[] = [];
+        for (const [field, label] of AGENCY_CHANGE_LABELS) {
+            const next = updates[field];
+            if (next === undefined) continue;
+            const prev = (existing as Record<string, unknown>)[field];
+            if ((prev ?? "") !== (next ?? "")) changes.push(`${label} ${prev || "-"} → ${next || "-"}`);
+        }
+        // 메모 앞의 인원 표기 "(성2, 아1)" 은 인원 칸이 따로 잡으니 메모 비교에선 뺀다
+        // (표기가 없던 옛 예약에 창이 표기를 붙여도 '메모 수정' 으로 잡히지 않게).
+        const memoOnly = (n: string) => n.replace(/^\(성\d+(?:,\s*아\d+)?(?:,\s*유\d+)?\)\s*/, "").trim();
+        if (memoOnly(newNote) !== memoOnly(oldNote)) changes.push("메모 수정");
+
+        if (changes.length === 0) {
+            return { success: true, data: existing, unchanged: true };
+        }
+
+        // Validation: Check capacity if date, option, or pax changed
+        const newTourDate = updates.tour_date || existing.tour_date;
+        const newOption = updates.option || existing.option;
+        const dateChanged = !!updates.tour_date && updates.tour_date !== existing.tour_date;
+        const optionChanged = !!updates.option && updates.option !== existing.option;
+        const paxChanged = !!updates.pax && updates.pax !== existing.pax;
+        if (dateChanged || optionChanged || paxChanged) {
+            let newPaxNum = 0;
+            const m = (updates.pax || existing.pax || "0").match(/\d+/);
+            if (m) newPaxNum = parseInt(m[0], 10);
+
+            const capError = await checkCapacity(newTourDate, newOption, newPaxNum, id);
+            if (capError) return { success: false, error: capError };
+        }
+
+        // 승인 전에 또 고친 경우엔 처음 확정 값을 그대로 이어 간다.
+        const prior = readRescheduleChange(existing.note, existing.tour_date, existing.pickup_location);
+        const fromDate = prior.applied ? prior.fromDate : existing.tour_date;
+        const fromPickup = prior.applied ? prior.fromPickup : existing.pickup_location;
 
         const { data, error } = await supabase
             .from("reservations")
             .update({
                 ...pickAgencyEditable(updates),
-                is_admin_checked: false // Uncheck it so Admin reviews the modification
+                note: withAppliedDateMarker(newNote, fromDate || "", fromPickup || ""),
+                status: "변경요청",
+                is_admin_checked: false, // Uncheck it so Admin reviews the modification
             })
             .eq("id", id)
-            .eq("agency_id", session.id) // Partners may only touch their own bookings
+            .eq("agency_id", session.id)
             .select()
             .single();
 
         if (error) throw error;
 
+        const summary = changes.join(" / ");
         await supabase.from("agency_notifications").insert({
             agency_id: session.id,
             reservation_id: id,
             action: "UPDATED",
-            message: `${session.name}에서 예약(${updates.name || '알수없음'})을 변경했습니다.`,
+            message: `${session.name}에서 예약(${data.name || existing.name || "알수없음"})을 변경했습니다: ${summary}`,
         });
+
+        // 알림이 실패해도 변경 자체는 이미 DB 에 반영됐으므로 실패로 돌려주지 않는다.
+        const sent = await sendDiscordUrgentAlert({
+            title: "🔄 [변경요청] 여행사 예약 변경",
+            customerName: data.name || existing.name,
+            tourDate: data.tour_date,
+            option: data.option,
+            pax: data.pax || undefined,
+            source: `여행사 (${session.name || "알수없음"})`,
+            pickupLocation: data.pickup_location || undefined,
+            detail: `${summary} (${existing.status} → 변경요청)`,
+        });
+        if (!sent) console.error(`[Agency] ⚠️ Discord 알림 실패 — 변경요청 ${data.name} ${data.tour_date}`);
 
         return { success: true, data };
     } catch (err: any) {
@@ -410,6 +474,35 @@ export async function cancelAgencyReservation(id: string, reserverName: string) 
         console.error(err);
         return { success: false, error: err.message };
     }
+}
+
+/**
+ * 여행사 창·명단에 붙여 보여줄 픽업 시각. 장소명 → { "1부": "7:35", "2부": "10:35" }.
+ * 출처는 관리자 알림톡과 같은 pickup_locations 표(+ 관리자 전용 HIE).
+ * 선셋·프라이빗은 시즌·운영자 판단으로 바뀌어 아직 보여주지 않는다(2026-11-30 보류).
+ */
+export async function getAgencyPickupTimes(): Promise<Record<string, Record<string, string>>> {
+    const session = await getAgencySession();
+    if (!session.id) return {};
+
+    const fmt = (t?: string | null) => {
+        if (!t) return null;
+        const [h, m] = t.slice(0, 5).split(":");
+        return `${Number(h)}:${m}`;   // "07:35:00" → "7:35"
+    };
+    const out: Record<string, Record<string, string>> = {};
+    const put = (name: string, t1?: string | null, t2?: string | null) => {
+        const row: Record<string, string> = {};
+        const a = fmt(t1), b = fmt(t2);
+        if (a) row["1부"] = a;
+        if (b) row["2부"] = b;
+        if (Object.keys(row).length) out[name] = row;
+    };
+
+    for (const [name, t] of Object.entries(ADMIN_ONLY_PICKUP)) put(name, t.time_1, t.time_2);
+    const { data } = await getSupabase().from("pickup_locations").select("name, time_1, time_2");
+    for (const r of data || []) if (r.name) put(r.name, r.time_1, r.time_2);
+    return out;
 }
 
 export async function getAgencyAvailabilityWeekly(startDate: string, endDate: string) {

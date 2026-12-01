@@ -173,10 +173,10 @@ export default function RescheduleRequestsView() {
                                 </div>
                             </div>
 
-                            {/* OTA 변경은 이미 그 날짜로 옮겨 둔 상태다. 승인은 '확인했다' 는 도장이다. */}
+                            {/* OTA·여행사 변경은 이미 그 내용으로 옮겨 둔 상태다. 승인은 '확인했다' 는 도장이다. */}
                             <p className="text-xs text-blue-600 font-bold">
                                 {changeOf(selectedReservation).applied
-                                    ? "※ OTA 에서 확정된 변경이라 날짜는 이미 반영되어 있습니다. [승인 완료] 를 누르면 정원을 확인한 뒤 예약확정으로 닫습니다."
+                                    ? "※ OTA·여행사에서 바뀐 변경이라 내용은 이미 반영되어 있습니다. [승인 완료] 를 누르면 정원을 확인한 뒤 예약확정으로 닫습니다."
                                     : "※ [승인 완료] 클릭 시, 백엔드에서 오버부킹 여부를 자동으로 검사합니다. 잔여 좌석이 충분할 경우에만 시스템에 반영됩니다."}
                             </p>
                         </div>
