@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { getAdminUser } from '@/lib/adminAuth';
-import { bookingVars, sendAlimtalk } from '@/lib/alimtalk';
+import { bookingVars, sendAlimtalk, skipAlimtalkForAgency } from '@/lib/alimtalk';
 import { pickupTime } from '@/lib/voucherFiles';
 
 /**
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     const { id } = await req.json();
     const { data: r, error } = await supabaseServer
         .from('reservations')
-        .select('id, order_id, name, tour_date, option, pax, pickup_location, contact, status')
+        .select('id, order_id, name, tour_date, option, pax, pickup_location, contact, status, agency_id')
         .eq('id', id)
         .single();
     if (error || !r) {
@@ -42,6 +42,10 @@ export async function POST(req: Request) {
 
     // 확정은 이미 끝났다. 알림톡 결과는 화면에 알리기만 한다.
     let alimtalk: 'sent' | 'skipped' | 'failed' = 'skipped';
+    // 여행사 예약은 contact 가 가이드라 알림톡을 보내지 않는다 (skipAlimtalkForAgency)
+    if (skipAlimtalkForAgency(r)) {
+        return NextResponse.json({ success: true, pickupTime: time, alimtalk });
+    }
     try {
         // 예약 확정 템플릿을 같이 쓴다. 픽업 시간 칸이 없어 픽업 장소에 붙인다: "H&M (오후 2:35)"
         const vars = bookingVars(r);

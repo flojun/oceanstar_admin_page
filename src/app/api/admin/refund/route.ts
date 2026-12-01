@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sendAlimtalk } from '@/lib/alimtalk';
+import { sendAlimtalk, skipAlimtalkForAgency } from '@/lib/alimtalk';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { getAdminUser } from '@/lib/adminAuth';
 import { stripeClient } from '@/lib/stripeBooking';
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
 
         const { data: rows, error: fetchError } = await supabaseServer
             .from('reservations')
-            .select('id, order_id, name, note, status, payment_intent_id, refunded_amount, contact, tour_date, option')
+            .select('id, order_id, name, note, status, payment_intent_id, refunded_amount, contact, tour_date, option, agency_id')
             .eq('order_id', order_id);
 
         if (fetchError) {
@@ -145,7 +145,8 @@ export async function POST(request: Request) {
         // 예약이 살아 있으면(코스 이동 차액 등) 부분 환불 안내.
         const first = rows[0];
         const cancelled = remainingMinor <= 0 || first.status === '취소요청';
-        if (first.contact) {
+        // 여행사 예약은 contact 가 가이드라 알림톡을 보내지 않는다 (skipAlimtalkForAgency)
+        if (first.contact && !skipAlimtalkForAgency(first)) {
             await sendAlimtalk(first.contact, cancelled ? process.env.SOLAPI_TPL_CANCEL : process.env.SOLAPI_TPL_PARTIAL, {
                 이름: first.name,
                 예약번호: first.order_id,

@@ -3,7 +3,7 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { getAdminUser } from '@/lib/adminAuth';
 import { resolveOptionToTourSetting } from '@/lib/tourUtils';
 import { stripRescheduleMarkers } from '@/lib/rescheduleNote';
-import { bookingVars, sendAlimtalk } from '@/lib/alimtalk';
+import { bookingVars, sendAlimtalk, skipAlimtalkForAgency } from '@/lib/alimtalk';
 
 export async function POST(req: Request) {
     try {
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
         // 1. 현재 대기중인 예약 정보 가져오기
         const { data: reservation, error: fetchErr } = await supabaseServer
             .from('reservations')
-            .select('id, order_id, pax, option, booker_email, name, contact')
+            .select('id, order_id, pax, option, booker_email, name, contact, agency_id')
             .eq('id', reservation_id)
             .single();
 
@@ -88,7 +88,8 @@ export async function POST(req: Request) {
 
         if (updateErr) throw updateErr;
 
-        if (reservation.contact) {
+        // 여행사 예약은 contact 가 가이드라 알림톡을 보내지 않는다 (skipAlimtalkForAgency)
+        if (reservation.contact && !skipAlimtalkForAgency(reservation)) {
             await sendAlimtalk(reservation.contact, process.env.SOLAPI_TPL_CHANGE,
                 bookingVars({ ...reservation, tour_date: new_date, pickup_location: new_pickup })
             ).catch(err => console.error('Failed to send change alimtalk:', reservation_id, err));

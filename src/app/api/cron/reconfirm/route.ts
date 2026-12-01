@@ -22,7 +22,8 @@ export async function GET(request: Request) {
         .eq('tour_date', tomorrow)
         .eq('status', '예약확정')
         .in('source', ['웹사이트', '웹사이트(EN)', 'ALOH'])
-        .not('contact', 'is', null);
+        .not('contact', 'is', null)
+        .is('agency_id', null);   // 여행사 예약은 알림톡 제외 (lib/alimtalk skipAlimtalkForAgency)
 
     if (error) {
         console.error('[reconfirm] 예약 조회 실패:', error);
