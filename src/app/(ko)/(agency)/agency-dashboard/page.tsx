@@ -320,7 +320,7 @@ export default function AgencyDashboardPage() {
                                                         {isAgencyCancelOpen(res.tour_date) ? (
                                                             <button onClick={() => handleCancel(res.id, res.name)} className="px-2.5 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-100 rounded transition" title="취소 요청">취소</button>
                                                         ) : (
-                                                            <span className="px-2.5 py-1.5 text-xs font-bold text-gray-400 bg-gray-50 border border-gray-200 rounded cursor-not-allowed" title={`투어일 ${AGENCY_CANCEL_DAYS_BEFORE}일 전까지만 취소요청을 보낼 수 있습니다. 이후 취소는 오션스타로 직접 연락해 주세요.`}>취소 마감</span>
+                                                            <span className="px-2.5 py-1.5 text-xs font-bold text-gray-400 bg-gray-50 border border-gray-200 rounded cursor-not-allowed" title={`투어일 ${AGENCY_CANCEL_DAYS_BEFORE}일 전까지만 취소요청을 보낼 수 있습니다. 이후 취소는 오션스타로 직접 연락해 주세요.`}>취소 불가</span>
                                                         )}
                                                     </>
                                                 )}
