@@ -5,6 +5,7 @@ import { isUrgentTourDate } from '@/lib/reservationUrgency';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { bookingVars, sendAlimtalk } from '@/lib/alimtalk';
 import { sameDayByOption } from '@/lib/sameDayCombo';
+import { fromMinor } from '@/lib/money';
 
 // apiVersion 을 고정하지 않는다. SDK 가 자기 기본 버전을 쓰게 두면 타입이
 // 런타임과 맞아떨어진다. 한국 결제수단(kakao_pay 등)의 capture_method 는
@@ -84,7 +85,10 @@ export async function createReservationFromSession(session: Stripe.Checkout.Sess
         // 환불/캡처의 유일한 연결 고리. 없으면 나중에 이 예약을 환불할 방법이 없다.
         payment_intent_id: paymentIntent?.id ?? (typeof session.payment_intent === 'string' ? session.payment_intent : null),
         captured_at: captured ? new Date().toISOString() : null,
-        total_price: Number(metadata.total_price),
+        // 프로모션 코드를 쓰면 실제 결제액이 metadata 금액보다 작다. 취소 환불 예상액이 이 값을 쓴다.
+        total_price: session.amount_total != null && session.currency
+            ? fromMinor(session.amount_total, session.currency)
+            : Number(metadata.total_price),
         booker_email: metadata.booker_email,
         adult_count: Number(metadata.adult_count),
         child_count: Number(metadata.child_count),
