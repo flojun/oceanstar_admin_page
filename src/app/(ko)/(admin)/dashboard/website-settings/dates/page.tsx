@@ -25,7 +25,8 @@ export default function WebsiteSettingsPage() {
 
     // 캘린더 상태
     const [selectedBlockedDates, setSelectedBlockedDates] = useState<Date[]>([]);
-    const [blockTourId, setBlockTourId] = useState<string>("all");
+    // 비어 있으면 전체 휴무, 고르면 그 옵션(예: 2부)만 마감
+    const [blockTourIds, setBlockTourIds] = useState<string[]>([]);
     const [blockReason, setBlockReason] = useState("");
 
     // 새 상품 추가 모달 상태
@@ -298,21 +299,21 @@ export default function WebsiteSettingsPage() {
             alert("차단할 날짜를 달력에서 먼저 선택해주세요.");
             return;
         }
-        const inserts = selectedBlockedDates.map(date => ({
+        const tourIds = blockTourIds.length ? blockTourIds : ['all'];
+        const inserts = selectedBlockedDates.flatMap(date => tourIds.map(tour_id => ({
             date: format(date, 'yyyy-MM-dd'),
-            tour_id: blockTourId,
+            tour_id,
             reason: blockReason || '관리자 차단'
-        }));
+        })));
         try {
-            const { error } = await supabase.from('blocked_dates').insert(inserts);
-            if (error) {
-                if (error.code === '23505') alert("이미 차단된 날짜가 포함되어 있습니다.");
-                else throw error;
-            } else {
-                setBlockReason("");
-                setSelectedBlockedDates([]);
-                fetchData();
-            }
+            // 이미 막힌 (날짜, 옵션)은 건너뛴다
+            const { error } = await supabase.from('blocked_dates')
+                .upsert(inserts, { onConflict: 'date,tour_id', ignoreDuplicates: true });
+            if (error) throw error;
+            setBlockReason("");
+            setSelectedBlockedDates([]);
+            setBlockTourIds([]);
+            fetchData();
         } catch (e) {
             console.error("날짜 차단 실패:", e);
             alert("날짜 추가 중 오류가 발생했습니다.");
@@ -334,9 +335,9 @@ export default function WebsiteSettingsPage() {
 
     // 차단 목록에서 tour_id → 이름 변환 (동적)
     const getBlockLabel = (tourId: string) => {
-        if (tourId === 'all') return '전체 차단';
+        if (tourId === 'all') return '전체 휴무';
         const found = settings.find(s => s.tour_id === tourId);
-        return found ? `${found.name} 차단` : `${tourId} 차단`;
+        return `${found ? found.name : tourId} 마감`;
     };
 
     if (isLoading) {
@@ -624,10 +625,12 @@ export default function WebsiteSettingsPage() {
                                 onSelect={(dates) => setSelectedBlockedDates(dates as Date[])}
                                 locale={ko}
                                 modifiers={{
-                                    blocked: blockedDates.map(bd => new Date(bd.date))
+                                    blocked: blockedDates.filter(bd => bd.tour_id === 'all').map(bd => new Date(`${bd.date}T00:00`)),
+                                    partial: blockedDates.filter(bd => bd.tour_id !== 'all').map(bd => new Date(`${bd.date}T00:00`)),
                                 }}
                                 modifiersStyles={{
-                                    blocked: { textDecoration: 'line-through', color: 'red', fontWeight: 'bold' }
+                                    blocked: { textDecoration: 'line-through', color: 'red', fontWeight: 'bold' },
+                                    partial: { color: '#ea580c', fontWeight: 'bold', textDecoration: 'underline' },
                                 }}
                                 className="bg-white p-2 rounded-lg shadow-sm"
                             />
@@ -643,19 +646,30 @@ export default function WebsiteSettingsPage() {
                                         : '달력에서 날짜를 클릭하세요'}
                                 </p>
 
-                                {/* 동적 드롭다운 */}
-                                <select
-                                    className="w-full p-2 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 mb-3 bg-white"
-                                    value={blockTourId}
-                                    onChange={(e) => setBlockTourId(e.target.value)}
-                                >
-                                    <option value="all">모든 투어 차단 (전체 휴무)</option>
-                                    {settings.map(s => (
-                                        <option key={s.tour_id} value={s.tour_id}>
-                                            {s.name}만 차단
-                                        </option>
-                                    ))}
-                                </select>
+                                {/* 막을 옵션: 아무것도 안 고르면 전체 휴무 */}
+                                <p className="text-xs text-gray-500 mb-2">막을 옵션 (여러 개 선택 가능)</p>
+                                <div className="flex flex-wrap gap-2 mb-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setBlockTourIds([])}
+                                        className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${blockTourIds.length === 0 ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-600 border-gray-300 hover:border-red-400'}`}
+                                    >
+                                        전체 휴무
+                                    </button>
+                                    {settings.map(s => {
+                                        const on = blockTourIds.includes(s.tour_id);
+                                        return (
+                                            <button
+                                                key={s.tour_id}
+                                                type="button"
+                                                onClick={() => setBlockTourIds(on ? blockTourIds.filter(id => id !== s.tour_id) : [...blockTourIds, s.tour_id])}
+                                                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${on ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-300 hover:border-orange-400'}`}
+                                            >
+                                                {s.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
 
                                 <input
                                     type="text"
@@ -669,7 +683,7 @@ export default function WebsiteSettingsPage() {
                                     disabled={selectedBlockedDates.length === 0}
                                     className="w-full bg-slate-800 hover:bg-slate-900 text-white py-2 rounded font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                    해당 옵션 차단
+                                    {blockTourIds.length === 0 ? '전체 휴무로 막기' : `고른 ${blockTourIds.length}개 옵션 마감`}
                                 </button>
                             </div>
 
@@ -686,9 +700,9 @@ export default function WebsiteSettingsPage() {
                                             <li key={`${bd.date}-${bd.tour_id}`} className="p-3 hover:bg-gray-50 flex items-start sm:items-center justify-between group gap-2">
                                                 <div className="min-w-0 flex-1">
                                                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1">
-                                                        <span className="font-bold text-gray-800 text-sm whitespace-nowrap">{format(new Date(bd.date), 'yyyy년 MM월 dd일')}</span>
+                                                        <span className="font-bold text-gray-800 text-sm whitespace-nowrap">{format(new Date(`${bd.date}T00:00`), 'yyyy년 MM월 dd일')}</span>
                                                         <span className="text-xs font-normal text-gray-500 whitespace-nowrap">
-                                                            ({format(new Date(bd.date), 'EEEE', { locale: ko })})
+                                                            ({format(new Date(`${bd.date}T00:00`), 'EEEE', { locale: ko })})
                                                         </span>
                                                         <span className={`px-2 py-0.5 text-xs rounded-full whitespace-nowrap ${bd.tour_id === 'all' ? 'bg-red-100 text-red-600' : 'bg-orange-100 text-orange-600'}`}>
                                                             {getBlockLabel(bd.tour_id)}
