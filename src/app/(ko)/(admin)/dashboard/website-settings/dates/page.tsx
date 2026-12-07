@@ -8,6 +8,7 @@ import "react-day-picker/dist/style.css";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import type { TourSetting } from "@/lib/tourUtils";
+import { getHawaiiDateStr } from "@/lib/timeUtils";
 
 type BlockedDate = {
     date: string;
@@ -339,6 +340,9 @@ export default function WebsiteSettingsPage() {
         const found = settings.find(s => s.tour_id === tourId);
         return `${found ? found.name : tourId} 마감`;
     };
+
+    // 목록에는 하와이 기준 오늘 이후만 (지난 차단은 DB에 그대로 둔다)
+    const upcomingBlocks = blockedDates.filter(bd => bd.date >= getHawaiiDateStr());
 
     if (isLoading) {
         return (
@@ -689,14 +693,14 @@ export default function WebsiteSettingsPage() {
 
                             <h3 className="text-sm font-bold text-gray-900 mb-3 flex items-center justify-between">
                                 차단된 날짜 목록
-                                <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full">{blockedDates.length}일</span>
+                                <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full">{upcomingBlocks.length}일</span>
                             </h3>
                             <div className="flex-1 overflow-y-auto border border-gray-100 rounded-xl max-h-[300px]">
-                                {blockedDates.length === 0 ? (
+                                {upcomingBlocks.length === 0 ? (
                                     <div className="p-8 text-center text-sm text-gray-400">등록된 차단 날짜가 없습니다.</div>
                                 ) : (
                                     <ul className="divide-y divide-gray-100">
-                                        {blockedDates.map((bd) => (
+                                        {upcomingBlocks.map((bd) => (
                                             <li key={`${bd.date}-${bd.tour_id}`} className="p-3 hover:bg-gray-50 flex items-start sm:items-center justify-between group gap-2">
                                                 <div className="min-w-0 flex-1">
                                                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1">
