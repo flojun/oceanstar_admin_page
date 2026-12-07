@@ -10,7 +10,7 @@ import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE, agencyDayRuleError } from '@/lib/timeUtils';
 import { stripRescheduleMarkers, withAppliedDateMarker, readRescheduleChange } from '@/lib/rescheduleNote';
 import { ADMIN_ONLY_PICKUP } from '@/lib/voucherFiles';
-import { agencyInitialStatus, maskForAgency } from '@/lib/agencyStatus';
+import { agencyInitialStatus, maskForAgency, isTamisAgency } from '@/lib/agencyStatus';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -127,22 +127,28 @@ function optionsForSameTour(option: string): string[] {
 const FALLBACK_CAPACITY: Record<string, number> = { morning1: 35, morning2: 35, sunset: 25, private: 35 };
 
 /**
- * ── 여행사 전용 정원 (2026-11-30 결정) ──────────────────────────────────
+ * ── 여행사 전용 정원 ────────────────────────────────────────────────────
  * 여행사 사이트에서만 쓰는 정원. tour_settings(고객 웹사이트·관리자 기준)보다
- * 우선한다. 선셋은 배 전체(모든 출처 예약 합계)가 24명이 되면 여행사 사이트에서
- * 마감으로 보고 더 받지 않는다. 고객 웹사이트의 선셋 정원(tour_settings)은 그대로다.
+ * 우선한다. 배 전체(모든 출처 예약 합계)가 이 인원이 되면 여행사 사이트에서
+ * 마감으로 보고 더 받지 않는다(예약 창에서도 그 부를 고를 수 없다).
+ *  - 선셋 24명 (2026-11-30 결정)
+ *  - 1부·2부 36명 (2026-12-07 결정, 타미스 제외). tour_settings 가 45명이라
+ *    여행사가 41명까지 넣은 일이 있었다. 타미스는 tour_settings 정원(45명)을 그대로 쓴다.
+ * 고객 웹사이트의 정원(tour_settings)은 그대로다.
  * ──────────────────────────────────────────────────────────────────────
  */
 const AGENCY_CAPACITY_OVERRIDE: Record<string, number> = { sunset: 24 };
+const AGENCY_MORNING_CAPACITY_OVERRIDE: Record<string, number> = { morning1: 36, morning2: 36 };
 
 /** tour_id → 여행사 사이트 정원. 여행사 전용 정원 > tour_settings.max_capacity > FALLBACK_CAPACITY */
-async function getCapacities(supabase: ReturnType<typeof getSupabase>): Promise<Record<string, number>> {
+async function getCapacities(supabase: ReturnType<typeof getSupabase>, agencyName: string | null | undefined): Promise<Record<string, number>> {
     const caps: Record<string, number> = { ...FALLBACK_CAPACITY };
     const { data } = await supabase.from('tour_settings').select('tour_id, max_capacity');
     for (const row of data || []) {
         if (row.tour_id && row.max_capacity) caps[row.tour_id] = row.max_capacity;
     }
-    return { ...caps, ...AGENCY_CAPACITY_OVERRIDE };
+    const morning = isTamisAgency(agencyName) ? {} : AGENCY_MORNING_CAPACITY_OVERRIDE;
+    return { ...caps, ...AGENCY_CAPACITY_OVERRIDE, ...morning };
 }
 
 /**
@@ -159,14 +165,14 @@ function availabilityStatus(pax: number, capacity: number, isSunset: boolean): s
 }
 
 // Helper: Check if adding additionalPax to a specific date/option exceeds the max capacity.
-async function checkCapacity(tourDate: string, option: string, additionalPax: number, excludeId?: string): Promise<string | null> {
+async function checkCapacity(agencyName: string | null | undefined, tourDate: string, option: string, additionalPax: number, excludeId?: string): Promise<string | null> {
     if (!tourDate || !option) return null;
 
     const supabase = getSupabase();
 
     // 동적 max_capacity 조회 (선셋은 "선셋"·"3부" 모두 sunset 정원)
     const tourId = OPTION_TO_TOUR_ID[option];
-    const caps = await getCapacities(supabase);
+    const caps = await getCapacities(supabase, agencyName);
     const limit = (tourId && caps[tourId]) || 35;
 
     let query = supabase
@@ -243,7 +249,7 @@ export async function createAgencyReservation(input: ReservationInsert) {
         const dayError = agencyDayRuleError(reservation.tour_date, reservation.option);
         if (dayError) return { success: false, error: dayError };
 
-        const capError = await checkCapacity(reservation.tour_date, reservation.option, newPaxNum);
+        const capError = await checkCapacity(session.name, reservation.tour_date, reservation.option, newPaxNum);
         if (capError) return { success: false, error: capError };
 
         const supabase = getSupabase();
@@ -364,7 +370,7 @@ export async function updateAgencyReservation(id: string, input: ReservationUpda
             const m = (updates.pax || existing.pax || "0").match(/\d+/);
             if (m) newPaxNum = parseInt(m[0], 10);
 
-            const capError = await checkCapacity(newTourDate, newOption, newPaxNum, id);
+            const capError = await checkCapacity(session.name, newTourDate, newOption, newPaxNum, id);
             if (capError) return { success: false, error: capError };
         }
 
@@ -532,8 +538,8 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
 
         if (error) throw error;
 
-        // 배지 기준 정원도 저장 때 쓰는 정원(tour_settings)과 같은 값을 쓴다.
-        const caps = await getCapacities(supabase);
+        // 배지 기준 정원도 저장 때 쓰는 정원과 같은 값을 쓴다 (여행사 전용 정원 포함).
+        const caps = await getCapacities(supabase, session.name);
 
         // Create an array of all dates between startDate and endDate
         const results = [];

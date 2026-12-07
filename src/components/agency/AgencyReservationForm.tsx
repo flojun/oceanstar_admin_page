@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { Reservation, ReservationStatus } from "@/types/reservation";
-import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation } from "@/actions/agency";
+import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation, getAgencyAvailabilityWeekly } from "@/actions/agency";
 import { PICKUP_LOCATIONS } from "@/constants/pickupLocations";
 import { isAgencyCancelOpen, agencyDayRuleError } from "@/lib/timeUtils";
 import { stripRescheduleMarkers } from "@/lib/rescheduleNote";
@@ -66,6 +66,23 @@ type FormProps = {
     onSaved: () => void;
 };
 
+/** 그 날짜에 여행사 사이트 기준 '마감' 인 부 목록 ("1부", "2부", "3부"). 날짜가 없거나 조회 실패면 빈 목록 */
+function useClosedOptions(tourDate: string): string[] {
+    const [closed, setClosed] = useState<{ date: string; options: string[] }>({ date: "", options: [] });
+    useEffect(() => {
+        if (!tourDate) return;
+        let alive = true;
+        getAgencyAvailabilityWeekly(tourDate, tourDate).then(result => {
+            if (!alive) return;
+            const day = result.success && "data" in result ? result.data?.find(d => d.date === tourDate) : undefined;
+            const options = day?.availability.filter(a => a.status === "마감").map(a => a.option) ?? [];
+            setClosed({ date: tourDate, options });
+        }).catch(() => { /* 조회 실패해도 저장 때 서버가 정원을 다시 확인한다 */ });
+        return () => { alive = false; };
+    }, [tourDate]);
+    return closed.date === tourDate ? closed.options : [];
+}
+
 export function AgencyReservationForm(props: FormProps) {
     if (!props.open) return null;
     // 열 때마다(그리고 다른 예약을 열 때마다) 새로 마운트해 그 예약 값으로 시작한다.
@@ -83,6 +100,15 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
     const originalPickup = (mode === "edit" && reservation?.pickup_location) || "";
     const legacyPickup = originalPickup && !isListedPickup(originalPickup) ? originalPickup : "";
 
+    // 고른 날짜에 '마감' 인 부. 그 부는 옵션에서 고를 수 없다 (정원은 서버의 여행사 정원).
+    const closedOptions = useClosedOptions(formData.tour_date);
+    // 수정 중인 예약의 원래 날짜·부는 그 예약이 이미 자리를 차지하고 있으므로 마감이어도 그대로 둔다.
+    const originalOption = reservation?.option === "선셋" ? "3부" : reservation?.option;
+    const isClosed = (option: string) =>
+        closedOptions.includes(option)
+        && !(mode === "edit" && formData.tour_date === reservation?.tour_date && option === originalOption);
+    const selectedClosed = isClosed(formData.option);
+
     // 패널이 떠 있는 동안 배경 스크롤을 막는다 (모바일 사파리 등).
     useEffect(() => {
         document.body.style.overflow = "hidden";
@@ -95,6 +121,10 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
             || formData.tour_date !== reservation?.tour_date
             || formData.option !== (reservation?.option === "선셋" ? "3부" : reservation?.option);
         const dayErr = dateOrOptionChanged ? agencyDayRuleError(formData.tour_date, formData.option) : null;
+        if (dateOrOptionChanged && selectedClosed) {
+            alert("선택하신 날짜의 해당 시간은 마감되었습니다. 다른 날짜나 시간을 선택해 주세요.");
+            return;
+        }
         if (dayErr) {
             alert(dayErr);
             return;
@@ -200,14 +230,17 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                                     }}
                                     className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white"
                                 >
-                                    <option value="1부">1부</option>
-                                    <option value="2부">2부</option>
+                                    <option value="1부" disabled={isClosed("1부")}>{isClosed("1부") ? "1부 (마감)" : "1부"}</option>
+                                    <option value="2부" disabled={isClosed("2부")}>{isClosed("2부") ? "2부 (마감)" : "2부"}</option>
                                     {/* 창에는 '선셋', DB 에는 '3부' (actions/agency.ts toDbOption 설명 참고) */}
-                                    <option value="3부" disabled={!!agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부")}>
-                                        {agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부") ? "선셋 (월~목만)" : "선셋"}
+                                    <option value="3부" disabled={isClosed("3부") || (!!agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부"))}>
+                                        {agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부") ? "선셋 (월~목만)" : isClosed("3부") ? "선셋 (마감)" : "선셋"}
                                     </option>
                                     <option value="프라이빗">프라이빗</option>
                                 </select>
+                                {selectedClosed && (
+                                    <p className="text-[11px] font-bold text-red-600">선택한 날짜의 {formData.option === "3부" ? "선셋" : formData.option}은 마감입니다. 다른 시간을 골라 주세요.</p>
+                                )}
                             </div>
                         </div>
 
