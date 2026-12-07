@@ -10,6 +10,7 @@ import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE, agencyDayRuleError } from '@/lib/timeUtils';
 import { stripRescheduleMarkers, withAppliedDateMarker, readRescheduleChange } from '@/lib/rescheduleNote';
 import { ADMIN_ONLY_PICKUP } from '@/lib/voucherFiles';
+import { agencyInitialStatus, maskForAgency } from '@/lib/agencyStatus';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -254,7 +255,9 @@ export async function createAgencyReservation(input: ReservationInsert) {
                 // Server-owned: a partner must not be able to spoof these.
                 agency_id: session.id,
                 source: session.name,
-                status: "예약확정",
+                // 타미스는 손님에게 한 번 더 안내해야 해서 관리자 DB 에는 '안내필요' 로 넣는다.
+                // 여행사 화면에는 '예약확정' 으로 보인다 (maskForAgency, agencyStatus.ts 참고).
+                status: agencyInitialStatus(session.name),
                 receipt_date: await getDynamicReceiptDateStr(),   // UTC 날짜를 쓰면 하와이 오후부터 하루 당겨진다
                 is_reconfirmed: false,
                 is_admin_checked: false, // Force it to show in Admin Notification Center
@@ -272,7 +275,7 @@ export async function createAgencyReservation(input: ReservationInsert) {
             message: `${session.name}에서 새로운 예약(${reservation.name})을 추가했습니다.`,
         });
 
-        return { success: true, data };
+        return { success: true, data: maskForAgency(data) };
     } catch (err: any) {
         console.error(err);
         return { success: false, error: err.message };
@@ -342,7 +345,7 @@ export async function updateAgencyReservation(id: string, input: ReservationUpda
         if (memoOnly(newNote) !== memoOnly(oldNote)) changes.push("메모 수정");
 
         if (changes.length === 0) {
-            return { success: true, data: existing, unchanged: true };
+            return { success: true, data: maskForAgency(existing), unchanged: true };
         }
 
         // Validation: Check capacity if date, option, or pax changed

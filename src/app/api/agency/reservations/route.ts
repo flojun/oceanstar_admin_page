@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getAgencySession } from '@/actions/agency';
+import { maskForAgency } from '@/lib/agencyStatus';
 
 // Maps agency login_id -> legacy source field values used in the reservations table.
 // Add entries here whenever a new agency has existing reservations entered under a different source name.
@@ -51,7 +52,8 @@ export async function GET() {
             throw error;
         }
 
-        return NextResponse.json(data);
+        // '안내필요' 는 관리자 전용 상태라 여행사에게는 '예약확정' 으로 보여준다 (agencyStatus.ts)
+        return NextResponse.json((data ?? []).map(maskForAgency));
     } catch (err: any) {
         console.error('Agency reservations fetch error:', err);
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
