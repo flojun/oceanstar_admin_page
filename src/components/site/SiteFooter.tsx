@@ -86,6 +86,9 @@ export default function SiteFooter({ lang, end }: { lang: Lang; end?: { h2: stri
                 </div>
             </div>
             <div className="f-bot">
+                <a href={EXTERNAL.kayak} className="f-kayak" target="_blank" rel="noopener noreferrer">
+                    <img src="https://content.r9cdn.net/frontier/assets/D3QWX7t9ZP.png" alt="KAYAK Honolulu" height={50} loading="lazy" />
+                </a>
                 <span>© {new Date().getFullYear()} Ocean Star. All Rights Reserved.</span>
             </div>
         </footer>

@@ -304,6 +304,8 @@
 .os .cols { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1.1fr; gap: 40px; padding: 48px 0 40px }
 .os .f-logo { height: 42px; width: auto; filter: brightness(0) invert(1) }
 .os .c-brand p { font-size: 14.5px; font-weight: 600; line-height: 1.85; margin-top: 16px; max-width: 330px }
+.os .f-kayak { display: inline-block; flex: none }
+.os .f-kayak img { display: block; height: 50px; width: auto }
 .os .fmore { display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; font-size: 13px; font-weight: 700; color: #fff }
 .os .c-h { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 16px }
 .os .c-h svg { color: var(--sky) }
@@ -566,6 +568,7 @@
   .os .c-h { margin-bottom: 12px }
   .os .cols p { font-size: 13.5px; font-weight: 400 }
   .os .cols .fmore { display: none }
+  .os .f-kayak { display: block; width: max-content; margin-bottom: 12px }
   .os .f-bot { display: block; margin-top: 30px; padding-top: 20px; font-size: 12px; font-weight: 400; color: rgba(255,255,255,.8) }
 
   @media (prefers-reduced-motion: no-preference) {

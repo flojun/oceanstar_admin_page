@@ -27,6 +27,7 @@ export function otherLangPath(pathname: string, lang: Lang): string {
 export const EXTERNAL = {
     googleReviews: "https://maps.google.com/?cid=4811056586202054316",
     googleMaps: "https://maps.google.com/?cid=4811056586202054316",
+    kayak: "https://www.kayak.com/Honolulu.28070.guide",
     instagram: "https://www.instagram.com/oceanstar_turtlesnorkelling?igsh=dG8zMDZxczF2Z2t1",
     kakaoChannel: "http://pf.kakao.com/_hzxeEn",
     kakaoChat: "http://pf.kakao.com/_yxfcExj",
