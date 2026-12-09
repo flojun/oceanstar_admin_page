@@ -123,7 +123,7 @@ export default function AgencyDashboardPage() {
     } else if (sortFilter === "STATUS_CHANGE") {
         result = result.filter(r => r.status === '변경요청');
     } else if (sortFilter === "STATUS_PENDING") {
-        result = result.filter(r => r.status === '예약대기' || r.status === '대기');
+        result = result.filter(r => r.status === '예약대기' || r.status === '대기' || r.status === '안내필요');
     } else if (sortFilter === "TODAY_LIST") {
         const t = new Date();
         const todayStr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;

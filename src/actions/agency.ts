@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { getDynamicReceiptDateStr } from '@/lib/serverTimeUtils';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
+import { isUrgentTourDate } from '@/lib/reservationUrgency';
 import { isAgencyCancelOpen, AGENCY_CANCEL_DAYS_BEFORE, agencyDayRuleError } from '@/lib/timeUtils';
 import { stripRescheduleMarkers, withAppliedDateMarker, readRescheduleChange } from '@/lib/rescheduleNote';
 import { ADMIN_ONLY_PICKUP } from '@/lib/voucherFiles';
@@ -254,7 +255,8 @@ export async function createAgencyReservation(input: ReservationInsert) {
                 // Server-owned: a partner must not be able to spoof these.
                 agency_id: session.id,
                 source: session.name,
-                status: "예약확정",
+                // 관리자가 픽업 시간 등을 확인한 뒤 '예약확정' 으로 바꾼다 (2026-12-09 결정)
+                status: "안내필요",
                 receipt_date: await getDynamicReceiptDateStr(),   // UTC 날짜를 쓰면 하와이 오후부터 하루 당겨진다
                 is_reconfirmed: false,
                 is_admin_checked: false, // Force it to show in Admin Notification Center
@@ -271,6 +273,22 @@ export async function createAgencyReservation(input: ReservationInsert) {
             action: "CREATED",
             message: `${session.name}에서 새로운 예약(${reservation.name})을 추가했습니다.`,
         });
+
+        // 당일·내일 긴급 알림. DB 웹훅은 '예약확정' 일 때만 울리므로 '안내필요' 로 넣은 지금 직접 보내고
+        // urgent_alert_sent 를 세워 나중에 확정할 때 다시 울리지 않게 한다 (stripeBooking 과 같은 방식).
+        if (isUrgentTourDate(data.tour_date)) {
+            const sent = await sendDiscordUrgentAlert({
+                title: "🚨 [안내필요] 여행사 긴급 예약! (당일/전날)",
+                customerName: data.name || "미확인",
+                tourDate: data.tour_date,
+                option: data.option || "미확인",
+                pax: data.pax || "",
+                source: `여행사 (${session.name || "알수없음"})`,
+                pickupLocation: data.pickup_location || undefined,
+            }).catch(() => false);
+            if (sent) await supabase.from("reservations").update({ urgent_alert_sent: true }).eq("id", data.id);
+            else console.error(`[Agency] ⚠️ Discord 알림 실패 — 긴급 예약 ${data.name} ${data.tour_date}`);
+        }
 
         return { success: true, data };
     } catch (err: any) {
