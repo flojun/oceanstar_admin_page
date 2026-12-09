@@ -246,7 +246,7 @@ function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCan
                                 <td className="px-4 py-2.5 text-center">
                                     <span className={cn("inline-flex px-2 py-0.5 rounded text-[11px] font-bold border",
                                         r.status === "예약확정" ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-                                            : r.status === "변경요청" ? "bg-amber-100 text-amber-800 border-amber-200"
+                                            : r.status === "변경요청" ? "bg-blue-100 text-blue-800 border-blue-200"
                                             : muted ? "bg-red-50 text-red-600 border-red-100"
                                                 : "bg-gray-100 text-gray-700 border-gray-200")}>
                                         {r.status}

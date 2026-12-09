@@ -90,6 +90,7 @@ export default function NewReservationsView({ onBack, onCountChange }: NewReserv
             case "안내필요": return "text-purple-600 bg-purple-50";
             case "정원초과": return "text-rose-700 bg-rose-50";
             case "취소요청": return "text-orange-600 bg-orange-50";
+            case "변경요청": return "text-blue-600 bg-blue-50";
             default: return "text-gray-600 bg-gray-50";
         }
     };

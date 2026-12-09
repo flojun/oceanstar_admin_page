@@ -302,7 +302,7 @@ export default function AgencyDashboardPage() {
                                     const isCancelled = ['취소', '취소요청'].includes(res.status);
                                     let statusColor = "bg-gray-100 text-gray-700";
                                     if(res.status === '예약확정') statusColor = "bg-emerald-100 text-emerald-800 border-emerald-200";
-                                    if(res.status === '변경요청') statusColor = "bg-amber-100 text-amber-800 border-amber-200";
+                                    if(res.status === '변경요청') statusColor = "bg-blue-100 text-blue-800 border-blue-200";
                                     if(isCancelled) statusColor = "bg-red-50 text-red-600 border-red-100 line-through";
 
                                     return (

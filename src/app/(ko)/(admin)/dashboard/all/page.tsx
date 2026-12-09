@@ -1647,6 +1647,7 @@ function AllReservationsContent() {
                 else if (status === "안내필요") className = "text-purple-600 font-bold";
                 else if (status === "정원초과") className = "text-rose-700 font-bold";
                 else if (status === "취소요청") className = "text-orange-600 font-bold";
+                else if (status === "변경요청") className = "text-blue-600 font-bold";
                 else if (status === "취소") className = "text-red-600 font-bold line-through";
 
                 return (
