@@ -247,6 +247,9 @@ export async function createAgencyReservation(input: ReservationInsert) {
         if (capError) return { success: false, error: capError };
 
         const supabase = getSupabase();
+        // 타미스 예약만 관리자가 픽업 시간 등을 확인한 뒤 '예약확정' 으로 바꾼다.
+        // 다른 여행사는 예전처럼 바로 '예약확정' (2026-12-09 결정)
+        const status = session.name?.includes("타미스") ? "안내필요" : "예약확정";
         // 1. Insert reservation
         const { data, error } = await supabase
             .from("reservations")
@@ -255,8 +258,7 @@ export async function createAgencyReservation(input: ReservationInsert) {
                 // Server-owned: a partner must not be able to spoof these.
                 agency_id: session.id,
                 source: session.name,
-                // 관리자가 픽업 시간 등을 확인한 뒤 '예약확정' 으로 바꾼다 (2026-12-09 결정)
-                status: "안내필요",
+                status,
                 receipt_date: await getDynamicReceiptDateStr(),   // UTC 날짜를 쓰면 하와이 오후부터 하루 당겨진다
                 is_reconfirmed: false,
                 is_admin_checked: false, // Force it to show in Admin Notification Center
@@ -276,7 +278,7 @@ export async function createAgencyReservation(input: ReservationInsert) {
 
         // 당일·내일 긴급 알림. DB 웹훅은 '예약확정' 일 때만 울리므로 '안내필요' 로 넣은 지금 직접 보내고
         // urgent_alert_sent 를 세워 나중에 확정할 때 다시 울리지 않게 한다 (stripeBooking 과 같은 방식).
-        if (isUrgentTourDate(data.tour_date)) {
+        if (status === "안내필요" && isUrgentTourDate(data.tour_date)) {
             const sent = await sendDiscordUrgentAlert({
                 title: "🚨 [안내필요] 여행사 긴급 예약! (당일/전날)",
                 customerName: data.name || "미확인",
