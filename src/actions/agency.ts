@@ -203,6 +203,22 @@ async function checkCapacity(tourDate: string, option: string, additionalPax: nu
     return null;
 }
 
+/** 관리자 '날짜 차단'(blocked_dates)에 걸리면 안내 문구, 아니면 null. 전체 휴무('all') 또는 이 부의 마감 */
+async function checkBlocked(tourDate: string, option: string): Promise<string | null> {
+    if (!tourDate || !option) return null;
+    const tourId = OPTION_TO_TOUR_ID[option];
+    const { data, error } = await getSupabase()
+        .from("blocked_dates")
+        .select("tour_id")
+        .eq("date", tourDate)
+        .in("tour_id", tourId ? ["all", tourId] : ["all"]);
+    if (error) {
+        console.error("Blocked date check error:", error);
+        return "예약 상태를 확인할 수 없습니다.";
+    }
+    return data?.length ? "선택하신 날짜와 시간은 마감되어 예약할 수 없습니다." : null;
+}
+
 // Fields an agency partner may set on a reservation. Everything else on the
 // row (status, settlement_*, is_admin_checked, expected_refund, vehicle_*,
 // agency_id, source, order_id, ...) is admin-owned or server-owned and must
@@ -242,6 +258,9 @@ export async function createAgencyReservation(input: ReservationInsert) {
         // 일요일 불가, 선셋은 월~목만 (agencyDayRuleError 설명 참고)
         const dayError = agencyDayRuleError(reservation.tour_date, reservation.option);
         if (dayError) return { success: false, error: dayError };
+
+        const blockError = await checkBlocked(reservation.tour_date, reservation.option);
+        if (blockError) return { success: false, error: blockError };
 
         const capError = await checkCapacity(reservation.tour_date, reservation.option, newPaxNum);
         if (capError) return { success: false, error: capError };
@@ -375,6 +394,8 @@ export async function updateAgencyReservation(id: string, input: ReservationUpda
         if (dateChanged || optionChanged) {
             const dayError = agencyDayRuleError(newTourDate, newOption);
             if (dayError) return { success: false, error: dayError };
+            const blockError = await checkBlocked(newTourDate, newOption);
+            if (blockError) return { success: false, error: blockError };
         }
         if (dateChanged || optionChanged || paxChanged) {
             let newPaxNum = 0;
@@ -551,6 +572,14 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
 
         // 배지 기준 정원도 저장 때 쓰는 정원(tour_settings)과 같은 값을 쓴다.
         const caps = await getCapacities(supabase);
+        // 관리자가 막은 날짜·부는 인원과 상관없이 '마감' 으로 보인다 (저장 때 checkBlocked 와 같은 기준)
+        const { data: blocks } = await supabase
+            .from("blocked_dates")
+            .select("date, tour_id")
+            .gte("date", startDate)
+            .lte("date", endDate);
+        const isBlocked = (date: string, tourId?: string) =>
+            (blocks || []).some(b => b.date === date && (b.tour_id === "all" || b.tour_id === tourId));
 
         // Create an array of all dates between startDate and endDate
         const results = [];
@@ -615,7 +644,9 @@ export async function getAgencyAvailabilityWeekly(startDate: string, endDate: st
                 const tourId = OPTION_TO_TOUR_ID[option];
                 return {
                     option,
-                    status: availabilityStatus(slots[option], (tourId && caps[tourId]) || 35, tourId === "sunset"),
+                    status: isBlocked(dateStr, tourId)
+                        ? "마감"
+                        : availabilityStatus(slots[option], (tourId && caps[tourId]) || 35, tourId === "sunset"),
                 };
             });
 
