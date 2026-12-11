@@ -11,7 +11,8 @@ export async function POST(request: Request) {
         }
 
         const body = await request.json();
-        const { updates } = body; // Expecting an array of { id, time_1, time_2, time_3 }
+        // { id, time_1, time_2 }[]. 선셋(time_3)은 sunset_schedule 에서 계산하는 캐시라 여기서 받지 않는다.
+        const { updates } = body;
 
         if (!Array.isArray(updates)) {
             return NextResponse.json(
@@ -20,19 +21,16 @@ export async function POST(request: Request) {
             );
         }
 
-        // Supabase upsert/bulk update
-        const { error } = await supabaseServer
-            .from('pickup_locations')
-            .upsert(
-                updates.map((item: any) => ({
-                    id: item.id,
-                    time_1: item.time_1 || null,
-                    time_2: item.time_2 || null,
-                    time_3: item.time_3 || null,
-                    updated_at: new Date().toISOString()
-                })),
-                { onConflict: 'id' }
-            );
+        // 행마다 update. 예전 upsert 는 표에 없는 updated_at 컬럼을 보내고 NOT NULL 인 name/lat/lng 를 빼먹어 저장이 안 됐다.
+        const results = await Promise.all(
+            updates.map((item: any) =>
+                supabaseServer
+                    .from('pickup_locations')
+                    .update({ time_1: item.time_1 || null, time_2: item.time_2 || null })
+                    .eq('id', item.id)
+            )
+        );
+        const error = results.find((r) => r.error)?.error;
 
         if (error) {
             console.error('Supabase update error:', error);

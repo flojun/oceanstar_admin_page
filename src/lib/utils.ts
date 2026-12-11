@@ -45,7 +45,10 @@ export interface PickupLocation {
     lng: number;
     time_1: string | null;
     time_2: string | null;
+    /** 선셋(3부) 픽업 시각. /api/pickup 이 투어일(없으면 오늘) 스케줄로 채운다. */
     time_3: string | null;
+    /** 녹색천막 대비 분. 1·2·3부 공통 */
+    offset_min?: number | null;
 }
 
 // Find closest pickup location
@@ -69,6 +72,24 @@ export function findClosestPickup(
     }
 
     return { closestLocation, distanceMeters: minDistance };
+}
+
+/** 카할라는 카할라 호텔 손님 전용이라, 숙소가 이 반경 안일 때만 최근접 후보로 본다. */
+export const KAHALA_PICKUP_RADIUS_METERS = 1000;
+
+/**
+ * 최근접 픽업 추천. findClosestPickup 과 같되 후보에 장소별 규칙을 먼저 건다.
+ *   - 카할라: 숙소가 카할라 픽업지에서 KAHALA_PICKUP_RADIUS_METERS 안일 때만
+ */
+export function findRecommendedPickup(
+    userLat: number,
+    userLng: number,
+    locations: PickupLocation[]
+): { closestLocation: PickupLocation; distanceMeters: number } | null {
+    const candidates = locations.filter(
+        (l) => l.name !== "카할라" || calculateDistance(userLat, userLng, l.lat, l.lng) <= KAHALA_PICKUP_RADIUS_METERS
+    );
+    return findClosestPickup(userLat, userLng, candidates);
 }
 
 // Helper to convert meters to walking minutes approx (average walking speed 5km/h ~ 83m/min)

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useJsApiLoader, Autocomplete } from "@react-google-maps/api";
 import { Loader2, MapPin, CreditCard } from "lucide-react";
-import { findClosestPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
+import { findRecommendedPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
 import { getPickupDisplayNameByLang } from "@/constants/pickupLocations";
 import type { Currency } from "@/lib/pricing";
 
@@ -142,7 +142,7 @@ export default function CustomBookingForm({
         const lng = place.geometry?.location?.lng();
         if (lat == null || lng == null || pickupLocations.length === 0) return;
 
-        const result = findClosestPickup(lat, lng, pickupLocations);
+        const result = findRecommendedPickup(lat, lng, pickupLocations);
         if (!result) return;
         setPickupId(result.closestLocation.id);
         setSuggestion({
