@@ -37,6 +37,27 @@ test.describe("공개 조회 API", () => {
         }
         // DB 장애 시 하드코딩 목록(id '1'~'12')으로 200 을 돌려주므로, 그 상태인지 따로 확인
         expect(list.every((p: { id: string }) => /^\d{1,2}$/.test(String(p.id))), "DB 대신 코드 내 기본 목록이 나옴 (DB 연결 확인)").toBe(false);
+        // HIE 는 관리자 전용 — 웹사이트 목록에 나오면 안 된다
+        expect(list.some((p: { name: string }) => p.name === "HIE")).toBe(false);
+    });
+
+    test("GET /api/pickup?date= — 투어일의 선셋 스케줄로 3부 시각", async ({ request }) => {
+        // 2027-03-15 는 300 스케줄(녹색천막 15:00), 2027-06-01 은 330(15:30)
+        const at = async (date: string) => {
+            const res = await request.get(`/api/pickup?date=${date}`);
+            expect(res.status()).toBe(200);
+            const list: { name: string; time_3: string | null }[] = await res.json();
+            return Object.fromEntries(list.map((p) => [p.name, p.time_3]));
+        };
+        const mar = await at("2027-03-15");
+        expect(mar["녹색천막"]).toBe("15:00");
+        expect(mar["직접"]).toBe("15:20");
+        const jun = await at("2027-06-01");
+        expect(jun["녹색천막"]).toBe("15:30");
+        expect(jun["카할라"]).toBe("15:10");
+        expect((await request.get("/api/pickup?date=2027-3-15")).status()).toBe(400);
+        const all = await (await request.get("/api/pickup?all=1")).json();
+        expect(all.some((p: { name: string }) => p.name === "HIE")).toBe(true);
     });
 
     test("GET /api/availability — 정상/잘못된 요청", async ({ request }) => {

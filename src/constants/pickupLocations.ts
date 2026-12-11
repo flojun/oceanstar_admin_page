@@ -17,6 +17,12 @@ export const PICKUP_LOCATIONS = [
 
 export type PickupLocation = typeof PICKUP_LOCATIONS[number];
 
+/**
+ * pickup_locations 에는 있지만 자사 웹사이트(예약창·예약관리·맞춤결제)에는 내보내지 않는 장소.
+ * 관리자 화면·OTA 자동배정·알림톡·바우처에서는 그대로 쓴다. /api/pickup 이 기본으로 거른다(?all=1 이면 포함).
+ */
+export const WEBSITE_HIDDEN_PICKUPS: readonly string[] = ["HIE"];
+
 export const PICKUP_MAPPINGS: Record<string, string> = {
     'HP': 'Hyatt Place',
     '녹색천막': 'A Green Tent (located behind the Hyatt Regency Hotel)',

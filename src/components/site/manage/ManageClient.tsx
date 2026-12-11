@@ -12,7 +12,7 @@
 import { useJsApiLoader, Autocomplete } from "@react-google-maps/api";
 import { addMonths, format, getDaysInMonth, startOfMonth, subDays } from "date-fns";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { findClosestPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
+import { findRecommendedPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
 import { getTourNameByLang, type TourSetting } from "@/lib/tourUtils";
 import type { BlockedDate } from "@/lib/siteData";
 import { getPickupDisplayNameByLang } from "@/constants/pickupLocations";
@@ -152,9 +152,13 @@ export default function ManageClient({ lang, tourSettings, blockedDates }: { lan
     const [rescheduling, setRescheduling] = useState(false);
     const [cancelOpen, setCancelOpen] = useState(false);
 
+    // 선셋은 계절마다 픽업 시각이 달라서 예약한 투어일 기준으로 받는다
+    const sunsetDate = bk?.tourId === "sunset" ? bk.tourDateStr.slice(0, 10) : "";
     useEffect(() => {
-        fetch("/api/pickup").then((r) => r.json()).then((d) => Array.isArray(d) && setPickups(d)).catch((e) => console.error("Failed to fetch pickup locations", e));
-    }, []);
+        let stale = false;
+        fetch(`/api/pickup${sunsetDate ? `?date=${sunsetDate}` : ""}`).then((r) => r.json()).then((d) => !stale && Array.isArray(d) && setPickups(d)).catch((e) => console.error("Failed to fetch pickup locations", e));
+        return () => { stale = true; };
+    }, [sunsetDate]);
 
     const verify = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -340,7 +344,7 @@ function Reschedule({ lang, bk, resNumber, email, pickups, tourSettings, blocked
         const lng = place?.geometry?.location?.lng();
         if (place && lat && lng) {
             setHotel(place.name || "");
-            const r = findClosestPickup(lat, lng, pickups);
+            const r = findRecommendedPickup(lat, lng, pickups);
             if (r) setPick({ location: r.closestLocation, minutes: getWalkingMinutes(r.distanceMeters) });
         }
     };
