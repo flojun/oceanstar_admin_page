@@ -12,7 +12,10 @@
 
 const HAWAII_UTC_OFFSET_HOURS = 10; // UTC-10, 서머타임 없음
 const CAPTURE_HOUR_HST = 20;        // 하와이 저녁 8시
-const EXPIRY_MARGIN_MS = 12 * 60 * 60 * 1000;
+// 크론이 하루 1번(UTC 06:00)이라 여유는 24h 보다 커야 한다. 12h 였을 때는 마감이
+// UTC 06~18시에 걸리면 마지막 실행은 "아직 이르다", 다음 실행은 이미 만료여서
+// 카드 결제가 캡처 없이 만료됐다 (2026-11, WUI963·74BWEE 등으로 추정).
+const EXPIRY_MARGIN_MS = 36 * 60 * 60 * 1000;
 const FALLBACK_HOLD_DAYS = 6;       // capture_before 가 없는 결제수단용
 
 /** 하와이 기준 'YYYY-MM-DD' 날짜의 20:00 을 UTC Date 로. */

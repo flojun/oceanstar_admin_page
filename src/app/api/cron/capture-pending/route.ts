@@ -56,6 +56,19 @@ export async function GET(request: Request) {
             if (pi.status !== 'requires_capture') {
                 // 이미 캡처됐거나(대시보드 수동 캡처) 취소된 결제. DB만 맞춰준다.
                 await markCaptured(group, pi.status === 'succeeded' ? new Date() : null);
+                // 살아 있는 예약의 결제가 취소됐다 = 승인 만료로 돈을 못 받았다.
+                // 크론이 하루 1번이라 최근 24h 안에 취소된 것만 알리면 한 번만 울린다.
+                if (pi.status === 'canceled' && pi.canceled_at && now.getTime() - pi.canceled_at * 1000 < 86_400_000) {
+                    await sendDiscordUrgentAlert({
+                        title: '🚨 [결제 만료] 캡처 전에 승인이 풀렸습니다. 손님께 재결제를 받아야 합니다',
+                        customerName: primary.name,
+                        tourDate: primary.tour_date,
+                        option: `${primary.option} / ${pi.cancellation_reason ?? '사유 없음'}`,
+                        source: primary.source,
+                        orderNumber: primary.order_id ?? undefined,
+                        pickupLocation: primary.pickup_location ?? undefined,
+                    }).catch(() => { /* 알림 실패로 크론을 멈추지는 않는다 */ });
+                }
                 result.skipped++;
                 continue;
             }

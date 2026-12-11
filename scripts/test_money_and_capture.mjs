@@ -29,9 +29,9 @@ const hst20 = (d) => `${d}T06:00:00.000Z`;
 const auth = new Date('2026-09-01T00:00:00Z');
 const now = new Date('2026-09-01T12:00:00Z');
 
-check('투어가 3개월 뒤 -> 승인+6일 - 12h (만료 마감)', () => {
+check('투어가 3개월 뒤 -> 승인+6일 - 36h (만료 마감)', () => {
     const due = captureDueAt({ tourDate: '2026-12-01', authorizedAt: auth, now });
-    assert.equal(due.toISOString(), '2026-09-06T12:00:00.000Z');
+    assert.equal(due.toISOString(), '2026-09-05T12:00:00.000Z');
 });
 check('투어가 3일 뒤 -> 투어 전날 하와이 20:00', () => {
     const due = captureDueAt({ tourDate: '2026-09-04', authorizedAt: auth, now });
@@ -42,7 +42,7 @@ check('capture_before 가 있으면 그걸 쓴다', () => {
         tourDate: '2026-12-01', authorizedAt: auth,
         captureBefore: new Date('2026-09-03T00:00:00Z'), now,
     });
-    assert.equal(due.toISOString(), '2026-09-02T12:00:00.000Z'); // 만료 12h 전
+    assert.equal(due.toISOString(), '2026-09-01T12:00:00.000Z'); // 만료 36h 전
 });
 check('투어가 내일 -> 오늘 하와이 20:00', () => {
     // now = 9/1 12:00 UTC = 9/1 02:00 하와이. 투어 9/2 -> 전날(9/1) 20:00 HST 는 아직 미래.
@@ -62,7 +62,19 @@ check('만료가 코앞이면 오늘 저녁을 안 기다린다', () => {
         tourDate: '2026-08-20', authorizedAt: auth,
         captureBefore: new Date('2026-09-01T18:00:00Z'), now,
     });
-    assert.equal(due.toISOString(), '2026-09-01T06:00:00.000Z');
+    assert.equal(due.toISOString(), '2026-08-31T06:00:00.000Z');
+});
+check('하루 1번 크론(UTC 06:00)이 승인 시각과 상관없이 만료 전에 캡처한다', () => {
+    // 74BWEE: 승인 11/14 18:19Z, 7일 승인. 12h 여유일 때는 11/21 06:00 "이르다" -> 11/22 06:00 만료.
+    for (let h = 0; h < 24; h++) {
+        const authorizedAt = new Date(Date.UTC(2026, 10, 14, h, 19));
+        const captureBefore = new Date(authorizedAt.getTime() + 7 * 86_400_000);
+        let run = new Date(Date.UTC(2026, 10, 15, 6));
+        while (run < captureDueAt({ tourDate: '2027-01-01', authorizedAt, captureBefore, now: run })) {
+            run = new Date(run.getTime() + 86_400_000);
+        }
+        assert.ok(run < captureBefore, `승인 ${h}:19Z -> ${run.toISOString()} 캡처, 만료 ${captureBefore.toISOString()}`);
+    }
 });
 
 console.log('\n환불 비율 - 나머지는 고객에게 유리하게(올림)');
