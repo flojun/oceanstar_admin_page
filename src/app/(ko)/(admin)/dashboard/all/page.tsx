@@ -65,6 +65,13 @@ const fullHeightGridStyle = `
     outline-offset: -2px;
     z-index: 5;
   }
+  /* 검색창 등 그리드 밖으로 포커스가 나가면 셀 선택 표시를 감춘다 (선택된 줄로 오해하지 않게) */
+  .rdg:not(:focus-within) .rdg-cell[aria-selected='true'] {
+    outline: none !important;
+  }
+  .rdg:not(:focus-within) .rdg-cell-drag-handle {
+    display: none;
+  }
   .no-col-bg {
     background-color: #f9fafb !important;
   }
@@ -215,8 +222,13 @@ function AllReservationsContent() {
         return rows; // While searching, show all rows (isSearching indicator handles UX)
     }, [rows, searchQuery, searchResults]);
 
-    // 보이는 목록이 바뀌면 체크박스 Shift+클릭 기준 줄도 다른 목록의 번호가 되므로 버린다
-    useEffect(() => setLastSelectedIdx(-1), [searchQuery, searchResults]);
+    // 보이는 목록이 바뀌면 선택해 둔 셀·범위·체크박스 기준 줄이 다른 예약을 가리키게 되므로 모두 버린다
+    useEffect(() => {
+        setLastSelectedIdx(-1);
+        setSelectedCell(null);
+        setAnchorCell(null);
+        setRangeSelection(null);
+    }, [searchQuery, searchResults]);
 
     // Expanded Cell State (Tooltip)
     const [tooltip, setTooltip] = useState<{ content: React.ReactNode; rect: DOMRect } | null>(null);
@@ -1916,6 +1928,8 @@ function AllReservationsContent() {
     }, [anchorCell, isMobile]);
 
     const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+        // 검색창 같은 입력칸에서 글자를 지우는 키는 범위 삭제가 아니다 (위로 올라와도 무시)
+        if ((event.target as HTMLElement).closest('input, textarea, select')) return;
         if ((event.key === 'Delete' || event.key === 'Backspace') && rangeSelection) {
             if (searchQuery.trim() || searchResults) {
                 alert('검색 중에는 일괄 삭제 기능을 사용할 수 없습니다. 개별 셀 수정을 이용해주세요.');
