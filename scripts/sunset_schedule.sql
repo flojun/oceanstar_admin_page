@@ -37,7 +37,7 @@ update public.pickup_locations p
  where p.name = v.name;
 
 -- HIE(Holiday Inn Express): 바우처는 있는데 표에만 빠져 있었다.
--- 자사 웹사이트에는 노출하지 않는다(코드의 WEBSITE_HIDDEN_PICKUPS). 관리자·OTA 자동배정에서만 쓴다.
+-- 다른 장소와 똑같이 웹사이트 최근접 추천 후보가 된다.
 insert into public.pickup_locations (name, lat, lng, time_1, time_2, offset_min)
 select 'HIE', 21.284113211275397, -157.8310788186476, '07:40', '10:40', 10
  where not exists (select 1 from public.pickup_locations where name = 'HIE');

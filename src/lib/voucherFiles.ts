@@ -2,6 +2,7 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import { supabaseServer } from '@/lib/supabaseServer';
+import { getHawaiiDateStr } from '@/lib/timeUtils';
 
 const BUCKET = 'vouchers';
 const CACHE_ROOT = path.join(os.tmpdir(), 'oceanstar-vouchers');
@@ -63,6 +64,7 @@ const START_TIME_TO_SET: Record<string, SunsetSet> = {
 };
 
 /**
+ * DB 를 못 읽을 때 대비용. 운항 일정의 기준은 DB sunset_schedule(dbSunsetSet)이다.
  * 투어일 기준으로 선셋 세트를 고정하는 기간. tour_settings 의 출항 시각보다 우선한다.
  * 날짜는 하와이 투어일('YYYY-MM-DD'), 양 끝 포함.
  */
@@ -102,7 +104,18 @@ function parseSession(option: string): Session {
     return '1';
 }
 
-/** 괄호에 시간이 없는 선셋 예약을 위해 현재 운행 중인 선셋 세트를 읽는다. */
+/** 투어일(없으면 오늘, 하와이)의 선셋 스케줄. DB 운항 일정(sunset_schedule)이 기준이다. 못 읽으면 null. */
+async function dbSunsetSet(tourDate?: string): Promise<string | null> {
+    const d = tourDate?.slice(0, 10) || getHawaiiDateStr();
+    const { data, error } = await supabaseServer.rpc('sunset_schedule_for', { d });
+    if (error) {
+        console.error('[voucher] 선셋 운항 일정을 읽지 못했습니다:', error.message);
+        return null;
+    }
+    return (data as string | null) ?? null;
+}
+
+/** DB 를 못 읽을 때만: tour_settings 의 출항 시각으로 선셋 세트를 짐작한다. */
 async function currentSunsetSet(): Promise<SunsetSet | null> {
     const { data, error } = await supabaseServer
         .from('tour_settings')
@@ -136,8 +149,9 @@ export async function resolveVoucherFile(pickupLocation: string, option: string,
     // 괄호에 적힌 시간이 가장 정확하다. 없으면 투어일의 시즌 세트, 그다음 현재 선셋 세트로 표에서 찾는다.
     if (time) return `${key}_3_${time}.pdf`;
 
-    const set = seasonalSunsetSet(tourDate) ?? await currentSunsetSet();
-    const fallback = set ? SUNSET_PICKUP[key]?.[set] : null;
+    const set = await dbSunsetSet(tourDate) ?? seasonalSunsetSet(tourDate) ?? await currentSunsetSet();
+    // DB 에 새 스케줄(예: 215)이 생겨도 그 시각의 바우처 파일이 없으면 여기서 null → 붙이지 않는다
+    const fallback = set ? SUNSET_PICKUP[key]?.[set as SunsetSet] : null;
     if (!fallback) {
         console.warn(`[voucher] 선셋 픽업 시각을 정하지 못함: "${pickupLocation}" / "${option}"`);
         return null;
@@ -146,8 +160,8 @@ export async function resolveVoucherFile(pickupLocation: string, option: string,
 }
 
 /**
- * 홈페이지 예약 화면엔 숨기는 관리자 전용 픽업 장소의 1·2부 시각.
- * HIE 는 이제 pickup_locations 에도 있다(웹사이트 노출은 WEBSITE_HIDDEN_PICKUPS 가 막는다). 이 표는 DB 를 못 읽을 때 대비용.
+ * 예전에 pickup_locations 에 없던 장소의 1·2부 시각.
+ * HIE 는 이제 pickup_locations 에도 있다. 이 표는 DB 를 못 읽을 때 대비용.
  */
 export const ADMIN_ONLY_PICKUP: Record<string, { time_1: string; time_2: string }> = {
     HIE: { time_1: '07:40', time_2: '10:40' },
