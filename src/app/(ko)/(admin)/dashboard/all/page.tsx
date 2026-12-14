@@ -208,6 +208,16 @@ function AllReservationsContent() {
     const [isSearching, setIsSearching] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
 
+    // 그리드에 실제로 보이는 행. 검색 중엔 rows 가 아니라 검색 결과라서, 줄 번호는 항상 이것 기준으로 센다.
+    const filteredRows = useMemo(() => {
+        if (!searchQuery.trim()) return rows;
+        if (searchResults !== null) return searchResults;
+        return rows; // While searching, show all rows (isSearching indicator handles UX)
+    }, [rows, searchQuery, searchResults]);
+
+    // 보이는 목록이 바뀌면 체크박스 Shift+클릭 기준 줄도 다른 목록의 번호가 되므로 버린다
+    useEffect(() => setLastSelectedIdx(-1), [searchQuery, searchResults]);
+
     // Expanded Cell State (Tooltip)
     const [tooltip, setTooltip] = useState<{ content: React.ReactNode; rect: DOMRect } | null>(null);
 
@@ -430,7 +440,7 @@ function AllReservationsContent() {
                 break;
             case 'DOWN':
             case 'ENTER':
-                nextRowIdx = Math.min(rows.length - 1, rowIdx + 1);
+                nextRowIdx = Math.min(filteredRows.length - 1, rowIdx + 1);
                 break;
             case 'LEFT':
                 // Skip read-only columns logic if needed (e.g. cols < 7)
@@ -462,10 +472,10 @@ function AllReservationsContent() {
                 // Wrap to NEXT row (Reverse of Bottom-to-Top)
                 if (nextColIdx < 0) {
                     nextColIdx = columns.length - 1;
-                    nextRowIdx = Math.min(rows.length - 1, rowIdx + 1); // Move DOWN
+                    nextRowIdx = Math.min(filteredRows.length - 1, rowIdx + 1); // Move DOWN
 
-                    if (rowIdx === rows.length - 1 && colIdx === 0) {
-                        nextRowIdx = rows.length - 1;
+                    if (rowIdx === filteredRows.length - 1 && colIdx === 0) {
+                        nextRowIdx = filteredRows.length - 1;
                         nextColIdx = 0;
                     }
                 }
@@ -514,7 +524,7 @@ function AllReservationsContent() {
             });
         }
 
-    }, [rows.length]);
+    }, [filteredRows.length]);
 
     // Keyboard Shortcuts
     useEffect(() => {
@@ -1547,13 +1557,14 @@ function AllReservationsContent() {
             width: 50,
             cellClass: "select-none text-center no-col-bg", // Use explicit class with !important
             headerCellClass: "text-center",
-            renderCell: ({ row, tabIndex }: any) => {
-                // Find index in current rows
-                const idx = rows.indexOf(row);
+            renderCell: ({ rowIdx }: any) => {
                 // Reverse numbering: Total Count - Index
+                // 검색 중엔 검색 결과 안에서 센다 (검색 결과는 rows 에 없는 행일 수 있다)
                 // Use rows.length as base if we have loaded everything (hasMore is false), otherwise rely on totalCount
-                const baseCount = (!hasMore && rows.length > 0) ? rows.length : (totalCount > 0 ? totalCount : rows.length);
-                const rowNumber = baseCount - idx;
+                const baseCount = filteredRows !== rows
+                    ? filteredRows.length
+                    : (!hasMore && rows.length > 0) ? rows.length : (totalCount > 0 ? totalCount : rows.length);
+                const rowNumber = baseCount - rowIdx;
                 return <div className="flex items-center justify-center h-full text-gray-500 font-mono text-xs">{rowNumber}</div>;
             }
         },
@@ -1563,9 +1574,9 @@ function AllReservationsContent() {
             width: 50,
             cellClass: "select-none",
             headerCellClass: "text-center",
-            renderCell: ({ row }: any) => {
+            renderCell: ({ row, rowIdx }: any) => {
                 const isSelected = selectedRows.has(row._grid_id);
-                const idx = rows.indexOf(row); // Get current index
+                const idx = rowIdx; // 그리드에 보이는 줄 번호 (filteredRows 기준)
 
                 return (
                     <div className="flex justify-center h-full items-center" key={`select-cell-${row._grid_id}`}>
@@ -1585,7 +1596,7 @@ function AllReservationsContent() {
                                     const willBeSelected = !isSelected;
 
                                     for (let i = start; i <= end; i++) {
-                                        const r = rows[i];
+                                        const r = filteredRows[i];
                                         if (r && (r as any)._grid_id) {
                                             if (willBeSelected) newSelected.add((r as any)._grid_id);
                                             else newSelected.delete((r as any)._grid_id);
@@ -1616,7 +1627,7 @@ function AllReservationsContent() {
             cellClass: "p-0",
             headerCellClass: "text-center",
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1668,7 +1679,7 @@ function AllReservationsContent() {
             cellClass: "p-0 text-center", 
             headerCellClass: "text-center", 
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1690,7 +1701,7 @@ function AllReservationsContent() {
             cellClass: "p-0 text-center",
             headerCellClass: "text-center",
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 // Check if this cell is selected
                 // Note: props.column.idx is reliable.
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
@@ -1715,7 +1726,7 @@ function AllReservationsContent() {
             cellClass: "p-0 text-center",
             headerCellClass: "text-center",
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1751,7 +1762,7 @@ function AllReservationsContent() {
             cellClass: "p-0 text-center", 
             headerCellClass: "text-center", 
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1820,7 +1831,7 @@ function AllReservationsContent() {
             cellClass: "p-0",
             headerCellClass: "text-center",
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1842,7 +1853,7 @@ function AllReservationsContent() {
             cellClass: "p-0",
             headerCellClass: "text-center",
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1863,7 +1874,7 @@ function AllReservationsContent() {
             cellClass: "p-0",
             headerCellClass: "text-center",
             renderCell: (props: any) => {
-                const idx = rows.indexOf(props.row);
+                const idx = props.rowIdx; // 그리드가 보여주는 행 기준 (검색 중엔 rows 와 다르다)
                 const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
                 return (
                     <CustomTextEditor
@@ -1876,7 +1887,7 @@ function AllReservationsContent() {
                 );
             }
         },
-    ], [selectedRows, rows, lastSelectedIdx, noteColWidth, tourSettings]);
+    ], [selectedRows, rows, filteredRows, lastSelectedIdx, noteColWidth, tourSettings]);
 
     // Shift+Click Range Selection + Mobile Double-Tap Edit
     const handleCellClick = useCallback((args: any, event: any) => {
@@ -2025,13 +2036,6 @@ function AllReservationsContent() {
 
         return () => clearTimeout(timer);
     }, [searchQuery, searchCriteria]);
-
-    // Filter rows based on search
-    const filteredRows = useMemo(() => {
-        if (!searchQuery.trim()) return rows;
-        if (searchResults !== null) return searchResults;
-        return rows; // While searching, show all rows (isSearching indicator handles UX)
-    }, [rows, searchQuery, searchResults]);
 
     // Range overlay calculation
     const rangeOverlayStyle = useMemo(() => {
