@@ -27,7 +27,8 @@ export default function PickupSettingsPage() {
     const fetchData = async () => {
         setIsLoading(true);
         try {
-            const res = await fetch('/api/pickup');
+            // 관리자는 웹사이트에 숨긴 장소(HIE)까지 본다
+            const res = await fetch('/api/pickup?all=1');
             const data = await res.json();
 
             if (!Array.isArray(data)) {
@@ -112,8 +113,7 @@ export default function PickupSettingsPage() {
                     updates: locations.map(loc => ({
                         id: loc.id,
                         time_1: loc.time_1,
-                        time_2: loc.time_2,
-                        time_3: loc.time_3
+                        time_2: loc.time_2
                     }))
                 })
             });
@@ -179,7 +179,10 @@ export default function PickupSettingsPage() {
                                 <th className="p-4 font-semibold text-gray-700 text-sm text-center border-l border-gray-200">픽업장소</th>
                                 <th className="p-4 font-semibold text-blue-700 text-sm w-48 text-center bg-blue-50/30 border-l border-blue-100">1부 거북이 투어</th>
                                 <th className="p-4 font-semibold text-blue-700 text-sm w-48 text-center bg-blue-50/30 border-l border-blue-100">2부 거북이 투어</th>
-                                <th className="p-4 font-semibold text-orange-700 text-sm w-48 text-center bg-orange-50/20 border-l border-orange-100">선셋(3부) 투어</th>
+                                <th className="p-4 font-semibold text-orange-700 text-sm w-48 text-center bg-orange-50/20 border-l border-orange-100">
+                                    선셋(3부) 투어
+                                    <span className="block text-xs font-normal text-gray-500">오늘 기준 · 계절 스케줄(DB)에서 자동 계산</span>
+                                </th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
@@ -197,8 +200,8 @@ export default function PickupSettingsPage() {
                                     <td className="p-3 bg-blue-50/10 border-l border-blue-100">
                                         {renderTimeSelects(loc, idx, 'time_2', 'border-gray-300')}
                                     </td>
-                                    <td className="p-3 bg-orange-50/10 border-l border-orange-100">
-                                        {renderTimeSelects(loc, idx, 'time_3', 'border-orange-200')}
+                                    <td className="p-3 bg-orange-50/10 border-l border-orange-100 text-center text-sm font-medium text-gray-700">
+                                        {loc.time_3 || '-'}
                                     </td>
                                 </tr>
                             ))}

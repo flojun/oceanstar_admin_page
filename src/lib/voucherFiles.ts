@@ -2,6 +2,8 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import { supabaseServer } from '@/lib/supabaseServer';
+import { sunsetPickupTimes } from '@/lib/sunsetSchedule';
+import { pickupBaseName } from '@/constants/pickupLocations';
 
 const BUCKET = 'vouchers';
 const CACHE_ROOT = path.join(os.tmpdir(), 'oceanstar-vouchers');
@@ -31,50 +33,19 @@ const LOCATION_KEYS: Record<string, string> = {
     'WR': 'WR',
 };
 
-/**
- * 선셋은 계절에 따라 출항 시각이 바뀌고, 장소마다 픽업 시각이 다르다.
- * 아래 표는 업로드된 파일명에서 그대로 뽑은 것이라 파일과 항상 일치한다.
- * 바깥 키는 선셋 세트(= 출항 시각), 안쪽 값은 그 장소의 픽업 시각.
- */
-type SunsetSet = '130' | '230' | '300' | '330';
-const SUNSET_PICKUP: Record<string, Record<SunsetSet, string>> = {
-    Alamoana: { '130': '145', '230': '245', '300': '315', '330': '345' },
-    GreenTent: { '130': '130', '230': '230', '300': '300', '330': '330' },
-    HGI: { '130': '130', '230': '230', '300': '300', '330': '330' },
-    HIE: { '130': '140', '230': '240', '300': '310', '330': '340' },
-    HM: { '130': '135', '230': '235', '300': '305', '330': '335' },
-    HP: { '130': '120', '230': '220', '300': '250', '330': '320' },
-    Harbor: { '130': '150', '230': '250', '300': '320', '330': '350' },
-    IHOP: { '130': '140', '230': '240', '300': '310', '330': '340' },
-    KaLai: { '130': '140', '230': '240', '300': '310', '330': '340' },
-    Kahala: { '130': '110', '230': '210', '300': '240', '330': '310' },
-    Prince: { '130': '145', '230': '245', '300': '315', '330': '345' },
-    Renaissance: { '130': '145', '230': '245', '300': '315', '330': '345' },
-    Ritz: { '130': '140', '230': '240', '300': '310', '330': '340' },
-    WR: { '130': '130', '230': '230', '300': '300', '330': '330' },
-};
-
-/** tour_settings.start_time("15:00") -> 선셋 세트("300") */
-const START_TIME_TO_SET: Record<string, SunsetSet> = {
-    '13:30': '130',
-    '14:30': '230',
-    '15:00': '300',
-    '15:30': '330',
+/** 바우처 키 → pickup_locations.name. 선셋 시간표(DB)에서 장소를 찾을 때 쓴다. */
+const PICKUP_NAME: Record<string, string> = {
+    HM: 'HM', GreenTent: '녹색천막', Alamoana: '알라모아나', Harbor: '직접', KaLai: '카라이',
+    Ritz: '리츠칼튼', Renaissance: '르네상스', Prince: '프린스', Kahala: '카할라',
+    IHOP: 'IHOP', HGI: 'HGI', HIE: 'HIE', HP: 'HP', WR: 'WR',
 };
 
 /**
- * 투어일 기준으로 선셋 세트를 고정하는 기간. tour_settings 의 출항 시각보다 우선한다.
- * 날짜는 하와이 투어일('YYYY-MM-DD'), 양 끝 포함.
+ * 바우처를 자동으로 붙이지 않는 장소 (2026-12-15 결정).
+ * 카할라는 확정 시간표 기준 바우처가 없다 — Storage 에 Kahala_* 파일이 있어도 쓰지 않는다.
+ * 메일은 "개별 안내 대상" 문구로 나가고 운영자가 따로 안내한다.
  */
-const SUNSET_SEASONS: { from: string; to: string; set: SunsetSet }[] = [
-    { from: '2026-10-13', to: '2026-12-31', set: '230' },
-];
-
-function seasonalSunsetSet(tourDate?: string): SunsetSet | null {
-    if (!tourDate) return null;
-    const d = tourDate.slice(0, 10);
-    return SUNSET_SEASONS.find(s => s.from <= d && d <= s.to)?.set ?? null;
-}
+const NO_AUTO_VOUCHER = new Set(['Kahala']);
 
 type Session = '1' | '2' | '3';
 
@@ -82,11 +53,11 @@ type Session = '1' | '2' | '3';
 function parsePickup(pickupLocation: string): { key: string | null; time: string | null } {
     const raw = (pickupLocation || '').trim();
 
-    // 선셋 예약은 픽업 시간이 괄호로 붙어 오기도 한다: "프린스 (3;15)"
+    // 선셋 예약은 픽업 시간이 괄호로 붙어 있다: "프린스 (3:15)", 오타로 "프린스 (3;15)"
     const t = raw.match(/\((\d{1,2})[;:](\d{2})\)/);
-    const time = t ? `${t[1]}${t[2]}` : null;
+    const time = t ? `${Number(t[1])}${t[2]}` : null;
 
-    const name = raw.replace(/\(.*?\)/g, '').trim();
+    const name = pickupBaseName(raw);
     let key = LOCATION_KEYS[name] ?? null;
     if (!key) {
         const hit = Object.keys(LOCATION_KEYS).find(k => name.startsWith(k));
@@ -95,74 +66,85 @@ function parsePickup(pickupLocation: string): { key: string | null; time: string
     return { key, time };
 }
 
+function isSunsetOption(option: string | null | undefined): boolean {
+    const o = option || '';
+    return o.includes('3부') || o.includes('선셋') || /sunset/i.test(o);
+}
+
 function parseSession(option: string): Session {
     const o = option || '';
-    if (o.includes('3부') || o.includes('선셋') || /sunset/i.test(o)) return '3';
+    if (isSunsetOption(o)) return '3';
     if (o.includes('2부') || o.includes('11:00')) return '2';
     return '1';
 }
 
-/** 괄호에 시간이 없는 선셋 예약을 위해 현재 운행 중인 선셋 세트를 읽는다. */
-async function currentSunsetSet(): Promise<SunsetSet | null> {
-    const { data, error } = await supabaseServer
-        .from('tour_settings')
-        .select('start_time')
-        .eq('tour_id', 'sunset')
-        .single();
-
-    if (error || !data?.start_time) {
-        console.error('[voucher] 선셋 출항 시각을 읽지 못했습니다:', error?.message);
-        return null;
-    }
-    const set = START_TIME_TO_SET[String(data.start_time).slice(0, 5)];
-    if (!set) {
-        console.error(`[voucher] 선셋 세트가 없는 출항 시각: ${data.start_time}`);
-        return null;
-    }
-    return set;
+/**
+ * 선셋 시간표(DB)에서 그 투어일·장소의 픽업 시각을 12시간제 "245" 로. 정하지 못하면 null.
+ * 투어일 → sunset_schedule → 스케줄의 녹색천막 시각 + 장소 오프셋 (lib/sunsetSchedule, scripts/sunset_schedule.sql).
+ * 스케줄 목록은 DB 에만 있다 — 215 같은 새 스케줄도 코드 수정 없이 따라간다.
+ */
+async function sunsetTimeFromTimetable(key: string, tourDate?: string): Promise<string | null> {
+    const name = PICKUP_NAME[key];
+    if (!name || !tourDate) return null;
+    const hhmm = (await sunsetPickupTimes(tourDate.slice(0, 10)))?.[name];   // "14:45"
+    if (!hhmm) return null;
+    const [h, m] = hhmm.split(':');
+    return `${Number(h) % 12 || 12}${m}`;
 }
 
-/** 첨부할 파일명을 정한다. 붙일 수 없으면 null. */
+/**
+ * 첨부할 파일명을 정한다. 붙일 수 없으면 null — 메일은 바우처 없이 "개별 안내" 문구로 나간다.
+ * 선셋 픽업 시각 순위: ① 픽업 장소 괄호의 시각 "HM (2:35)"  ② 선셋 시간표(DB, 투어일 기준)  ③ 못 정하면 바우처 없음.
+ * 정한 시각의 파일이 Storage 에 없을 때도 ③ 과 같다(getVoucherAttachment 가 null).
+ */
 export async function resolveVoucherFile(pickupLocation: string, option: string, tourDate?: string): Promise<string | null> {
     const { key, time } = parsePickup(pickupLocation);
     if (!key) {
         console.warn(`[voucher] 매핑되지 않은 픽업 장소: "${pickupLocation}"`);
         return null;
     }
+    if (NO_AUTO_VOUCHER.has(key)) {
+        console.info(`[voucher] 자동 바우처 제외 장소(개별 안내): "${pickupLocation}"`);
+        return null;
+    }
 
     const session = parseSession(option);
     if (session !== '3') return `${key}_${session}.pdf`;
 
-    // 괄호에 적힌 시간이 가장 정확하다. 없으면 투어일의 시즌 세트, 그다음 현재 선셋 세트로 표에서 찾는다.
-    if (time) return `${key}_3_${time}.pdf`;
-
-    const set = seasonalSunsetSet(tourDate) ?? await currentSunsetSet();
-    const fallback = set ? SUNSET_PICKUP[key]?.[set] : null;
-    if (!fallback) {
-        console.warn(`[voucher] 선셋 픽업 시각을 정하지 못함: "${pickupLocation}" / "${option}"`);
+    const sunset = time ?? await sunsetTimeFromTimetable(key, tourDate);
+    if (!sunset) {
+        console.warn(`[voucher] 선셋 픽업 시각을 정하지 못함: "${pickupLocation}" / "${option}" / ${tourDate}`);
         return null;
     }
-    return `${key}_3_${fallback}.pdf`;
+    return `${key}_3_${sunset}.pdf`;
 }
 
-/** 홈페이지 예약 화면엔 숨기는(=pickup_locations 에 없는) 관리자 전용 픽업 장소의 1·2부 시각 */
+/**
+ * 홈페이지 예약 화면엔 숨기는 관리자 전용 픽업 장소의 1·2부 시각.
+ * HIE 는 이제 pickup_locations 에도 있다(웹사이트 노출은 WEBSITE_HIDDEN_PICKUPS 가 막는다). 이 표는 DB 를 못 읽을 때 대비용.
+ */
 export const ADMIN_ONLY_PICKUP: Record<string, { time_1: string; time_2: string }> = {
     HIE: { time_1: '07:40', time_2: '10:40' },
 };
 
 /**
  * 알림톡용 픽업 시각("오후 2:35"). 정하지 못하면 null.
- * 픽업 장소 괄호에 적힌 시간("HM (2:35)", "HM(2:35)")이 우선, 없으면 1·2부만 pickup_locations 고정 시간표.
- * 선셋·프라이빗 등은 운영자가 괄호에 적어 둔 시간만 믿는다 — 추측한 시간을 손님에게 보내지 않는다.
+ * 순위는 바우처와 같다: ① 픽업 장소 괄호의 시각 "HM (2:35)"
+ *   ② 1·2부는 pickup_locations 고정 시각, 선셋은 선셋 시간표(DB, 투어일 기준)  ③ 없으면 null.
+ * 프라이빗 등 시간표가 없는 옵션은 괄호에 적힌 시각만 쓴다.
  */
-export async function pickupTime(pickupLocation: string, option: string): Promise<string | null> {
-    let hhmm = parsePickup(pickupLocation).time;
+export async function pickupTime(pickupLocation: string, option: string, tourDate?: string): Promise<string | null> {
+    const parsed = parsePickup(pickupLocation);
+    let hhmm = parsed.time;
     const column = option?.includes('2부') ? 'time_2' : option?.includes('1부') ? 'time_1' : null;
     if (!hhmm && column) {
-        const name = (pickupLocation || '').replace(/\(.*?\)/g, '').trim();
+        const name = pickupBaseName(pickupLocation);
         const { data } = await supabaseServer.from('pickup_locations').select('time_1, time_2').eq('name', name).maybeSingle();
         const row = data ?? ADMIN_ONLY_PICKUP[name];
         hhmm = (row?.[column] as string | null)?.slice(0, 5).replace(':', '') ?? null;
+    }
+    if (!hhmm && isSunsetOption(option) && parsed.key) {
+        hhmm = await sunsetTimeFromTimetable(parsed.key, tourDate);
     }
     if (!hhmm) return null;
     const h = Number(hhmm.slice(0, -2));

@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ALOH_SALE, alohSaleSetting, isAlohSaleTour, basePrice, checkoutAmounts, isFeeIncluded, type Currency } from "@/lib/pricing";
 import { SAME_DAY_COMBOS } from "@/lib/sameDayCombo";
 import { EXTERNAL } from "./links";
-import { findClosestPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
+import { findRecommendedPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
 import { getTranslation } from "@/lib/translations";
 import { SURF_BOOKING_DAYS, getHawaiiDatePlusStr } from "@/lib/timeUtils";
 import { getPickupDisplayNameByLang } from "@/constants/pickupLocations";
@@ -207,16 +207,20 @@ export default function BookingModal({
         return () => { document.body.style.overflow = prev; document.removeEventListener("keydown", esc); };
     }, [onClose]);
 
+    // 선셋은 계절마다 픽업 시각이 달라서, 날짜를 고르면 그 날짜 기준으로 다시 받는다
+    const sunsetDate = selectedTour === "sunset" && date ? ymd(date) : "";
     useEffect(() => {
-        fetch("/api/pickup").then((r) => r.json()).then((data) => {
-            if (!Array.isArray(data)) return;
+        let stale = false;
+        fetch(`/api/pickup${sunsetDate ? `?date=${sunsetDate}` : ""}`).then((r) => r.json()).then((data) => {
+            if (stale || !Array.isArray(data)) return;
             setPickups([...data].sort((a: PickupLocation, b: PickupLocation) => {
                 if (a.name === "직접") return 1;
                 if (b.name === "직접") return -1;
                 return (a.time_1 || "").localeCompare(b.time_1 || "");
             }));
         }).catch((e) => console.error("Failed to fetch pickup locations", e));
-    }, []);
+        return () => { stale = true; };
+    }, [sunsetDate]);
 
     // 상품을 고르면 기본값: 거북이·콤보는 1부
     useEffect(() => {
@@ -313,7 +317,7 @@ export default function BookingModal({
 
     // ── 픽업 ──
     const nearest = (lat: number, lng: number): Pick => {
-        const r = findClosestPickup(lat, lng, pickups);
+        const r = findRecommendedPickup(lat, lng, pickups);
         return r ? { location: r.closestLocation, minutes: getWalkingMinutes(r.distanceMeters) } : null;
     };
     const geocode = (address: string, done: (p: Pick) => void) => {
@@ -340,7 +344,9 @@ export default function BookingModal({
     };
     const pickupTime = (loc: PickupLocation, tourId: string | null) => {
         if (isPrivate) return "";
-        const t = tourId === "morning1" ? loc.time_1 : tourId === "morning2" ? loc.time_2 : tourId === "sunset" ? loc.time_3 : null;
+        // 이미 고른 장소(pick)는 예전 목록의 객체라, 시각은 지금 목록(날짜 반영)에서 다시 찾는다
+        const cur = pickups.find((l) => l.id === loc.id) ?? loc;
+        const t = tourId === "morning1" ? cur.time_1 : tourId === "morning2" ? cur.time_2 : tourId === "sunset" ? cur.time_3 : null;
         return t ? ampm(t) : "";
     };
     const pickupName = (loc: PickupLocation) => getPickupDisplayNameByLang(loc.name, lang);

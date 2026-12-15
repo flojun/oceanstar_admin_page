@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Suspense, useEffect, useState, useRef } from "react";
 import { toPng } from 'html-to-image';
 import { getTranslation, type Language } from "@/lib/translations";
+import { pickupBaseName } from "@/constants/pickupLocations";
 
 interface Reservation {
     tour_date?: string;
@@ -100,7 +101,8 @@ function SuccessContent({ lang }: { lang: Language }) {
         finalTime = `${h12.toString().padStart(2, '0')}:${parts[1]} ${ampm}`;
     }
 
-    const isDirect = reservation?.pickup_location === 'DIRECT' || reservation?.pickup_location === '직접';
+    const pickupName = pickupBaseName(reservation?.pickup_location);
+    const isDirect = pickupName === 'DIRECT' || pickupName === '직접';
 
     return (
         <div className="min-h-screen bg-slate-50 py-12 px-4 sm:px-6">
@@ -166,7 +168,7 @@ function SuccessContent({ lang }: { lang: Language }) {
                                             </div>
                                             <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-lg text-sm font-bold text-slate-700 shadow-sm whitespace-nowrap">
                                                 <Clock size={16} className="text-blue-500 shrink-0" />
-                                                {reservation.pickup_location === 'DIRECT' ? t('voucher.direct_time') : finalTime}
+                                                {pickupName === 'DIRECT' ? t('voucher.direct_time') : finalTime}
                                             </div>
                                         </div>
                                         <p className="text-xs text-blue-700/80 font-medium pl-1">{t('voucher.time_note')}</p>

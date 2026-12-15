@@ -1,6 +1,7 @@
 import React from 'react';
 import { Vehicle, Driver } from '@/types/vehicle';
 import { Reservation } from '@/types/reservation';
+import { pickupBaseName } from '@/constants/pickupLocations';
 
 interface VehicleManifestTableProps {
     vehicles: Record<string, Vehicle>;
@@ -35,8 +36,9 @@ export function VehicleManifestTable({ vehicles, drivers, optionName, date, targ
 
     // Split unassigned into 직접(self-arrival) vs truly unassigned
     const unassignedItems = vehicles.unassigned?.items || [];
-    const selfArrivalItems = unassignedItems.filter(item => item.pickup_location === '직접');
-    const trulyUnassignedItems = unassignedItems.filter(item => item.pickup_location !== '직접');
+    // 선셋은 "직접 (2:50)" 처럼 시각이 붙어 있다
+    const selfArrivalItems = unassignedItems.filter(item => pickupBaseName(item.pickup_location) === '직접');
+    const trulyUnassignedItems = unassignedItems.filter(item => pickupBaseName(item.pickup_location) !== '직접');
 
     // Filter active vehicles based on targetDriverId
     let activeVehicleKeys = vehicleKeys.filter(key => vehicles[key] && vehicles[key].items.length > 0);

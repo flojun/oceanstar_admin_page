@@ -7,6 +7,7 @@ import { getHawaiiDateStr } from '@/lib/timeUtils';
 import { withAppliedDateMarker } from '@/lib/rescheduleNote';
 import { getDynamicReceiptDateStr } from '@/lib/serverTimeUtils';
 import { getPickupLocations, resolveNearestPickup } from '@/lib/nearestPickup';
+import { pickupBaseName } from '@/constants/pickupLocations';
 import { imapAccounts, openAllMail } from '@/lib/imapAccounts';
 import { checkCapacity, OVER_CAPACITY_STATUS } from '@/lib/capacity';
 import { ImapFlow } from 'imapflow';
@@ -421,7 +422,8 @@ async function handleUpdate(b: OtaBooking): Promise<Result> {
     if (b.option && b.option !== target.option) {
         changes.push(`옵션 ${target.option || '(없음)'} → ${b.option}`);
     }
-    if (b.pickupLocation && b.pickupLocation !== target.pickup_location) {
+    // 선셋은 우리 쪽에 "HM (2:35)" 처럼 시각이 붙어 있으므로 장소 코드끼리 비교한다
+    if (b.pickupLocation && pickupBaseName(b.pickupLocation) !== pickupBaseName(target.pickup_location)) {
         changes.push(`픽업 ${target.pickup_location || '(없음)'} → ${b.pickupLocation}`);
     }
     if (b.pax && b.pax !== target.pax) {

@@ -1,5 +1,5 @@
 import { supabaseServer } from '@/lib/supabaseServer';
-import { findClosestPickup, type PickupLocation } from '@/lib/utils';
+import { findRecommendedPickup, type PickupLocation } from '@/lib/utils';
 
 /**
  * OTA 메일에는 픽업 장소가 아니라 호텔 이름/주소만 오는 경우가 많다.
@@ -71,7 +71,8 @@ export async function resolveNearestPickup(
     const point = await geocode(value);
     if (!point) return value;
 
-    const closest = findClosestPickup(point.lat, point.lng, locations);
+    // 카할라는 카할라 호텔 근처(1km)일 때만 — 웹사이트와 같은 규칙
+    const closest = findRecommendedPickup(point.lat, point.lng, locations);
     if (!closest || closest.distanceMeters > MAX_PICKUP_METERS) {
         console.warn(`[Pickup] 픽업 권역 밖으로 판단: ${value}`);
         return value;
