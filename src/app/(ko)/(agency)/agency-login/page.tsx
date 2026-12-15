@@ -75,12 +75,6 @@ export default function AgencyLoginPage() {
                         {loading ? "로그인 중..." : "로그인 하기"}
                     </button>
                 </form>
-
-                <div className="mt-10 pt-8 border-t border-gray-100 text-center">
-                    <p className="text-lg text-gray-500">
-                        문의: <span className="font-bold text-gray-700">010-0000-0000</span>
-                    </p>
-                </div>
             </div>
         </div>
     );

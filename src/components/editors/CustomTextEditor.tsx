@@ -54,6 +54,10 @@ export default function CustomTextEditor({
         // Force focus if we are selected, EITHER via prop OR via DOM state.
         // The DOM state check (aria-selected) bypasses React render lag during rapid navigation.
         const enforceFocus = () => {
+            // 사용자가 그리드 밖(검색창 등)에 있으면 포커스를 뺏지 않는다 — 뺏으면 다음 키 입력이 이 셀을 고친다
+            const active = document.activeElement;
+            if (active && active !== document.body && !active.closest('.rdg')) return;
+
             const cell = inputRef.current?.closest('.rdg-cell');
             const isDomSelected = cell?.getAttribute('aria-selected') === 'true';
 
