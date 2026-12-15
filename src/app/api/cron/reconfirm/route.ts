@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     const result = { date: tomorrow, checked: rows?.length ?? 0, sent: 0, skipped: 0, failed: 0 };
     for (const r of rows ?? []) {
         try {
-            const time = await pickupTime(r.pickup_location ?? '', r.option ?? '');
+            const time = await pickupTime(r.pickup_location ?? '', r.option ?? '', r.tour_date ?? undefined);
             const sent = await sendAlimtalk(r.contact!, process.env.SOLAPI_TPL_RECONFIRM, {
                 ...bookingVars(r),
                 픽업시간: time ?? '바우처 시간표 참고',

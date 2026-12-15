@@ -26,7 +26,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: `이미 '${r.status}' 상태입니다.` }, { status: 400 });
     }
 
-    const time = await pickupTime(r.pickup_location ?? '', r.option ?? '');
+    const time = await pickupTime(r.pickup_location ?? '', r.option ?? '', r.tour_date ?? undefined);
     if (!time) {
         return NextResponse.json({ error: '픽업 시간을 찾지 못했습니다. 픽업 장소에 "HM (2:35)"처럼 시간을 적어 주세요.' }, { status: 400 });
     }

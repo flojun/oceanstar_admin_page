@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { findRecommendedPickup, getWalkingMinutes, type PickupLocation } from "@/lib/utils";
 import { getTourNameByLang, type TourSetting } from "@/lib/tourUtils";
 import type { BlockedDate } from "@/lib/siteData";
-import { getPickupDisplayNameByLang } from "@/constants/pickupLocations";
+import { getPickupDisplayNameByLang, pickupBaseName } from "@/constants/pickupLocations";
 import { EXTERNAL } from "../links";
 import { TOURS, ampm, type Lang } from "../tours";
 
@@ -227,7 +227,7 @@ export default function ManageClient({ lang, tourSettings, blockedDates }: { lan
     const refundTier = hLeft >= 168 ? 0 : hLeft >= 72 ? 1 : 2;
     const canReschedule = hLeft >= 168;
     const lastChange = subDays(bk.tourDate, 7);
-    const pickRow = pickups.find((p) => p.name === bk.pickupLocation);
+    const pickRow = pickups.find((p) => p.name === pickupBaseName(bk.pickupLocation));
     const pickTime = pickRow ? (bk.tourId === "morning1" ? pickRow.time_1 : bk.tourId === "morning2" ? pickRow.time_2 : bk.tourId === "sunset" ? pickRow.time_3 : null) : null;
     const dateText = lang === "en" ? format(bk.tourDate, "EEE, MMM d, yyyy") : `${format(bk.tourDate, "yyyy년 M월 d일")} (${t.dows[bk.tourDate.getDay()]})`;
     const statusText = t.statusMap[bk.status] ?? bk.status;
@@ -304,7 +304,7 @@ function Reschedule({ lang, bk, resNumber, email, pickups, tourSettings, blocked
     const [loading, setLoading] = useState(false);
     const [hotel, setHotel] = useState(bk.pickupLocation);
     const [pick, setPick] = useState<{ location: PickupLocation; minutes: number } | null>(() => {
-        const m = pickups.find((p) => p.name === bk.pickupLocation);
+        const m = pickups.find((p) => p.name === pickupBaseName(bk.pickupLocation));
         return m ? { location: m, minutes: 0 } : null;
     });
     const [err, setErr] = useState<string | null>(null);

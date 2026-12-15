@@ -23,6 +23,15 @@ export type PickupLocation = typeof PICKUP_LOCATIONS[number];
  */
 export const WEBSITE_HIDDEN_PICKUPS: readonly string[] = ["HIE"];
 
+/**
+ * 예약의 픽업 장소에서 괄호를 떼어 장소 코드만 남긴다. "HM (2:35)" → "HM", "WR(3:30)" → "WR".
+ * 선셋 예약은 픽업 장소에 시각이 붙어 저장되므로(DB 트리거 reservations_sunset_pickup_time),
+ * 장소 이름으로 비교·조회하는 곳은 반드시 이걸 거친다.
+ */
+export function pickupBaseName(location: string | null | undefined): string {
+    return (location ?? "").replace(/\(.*?\)/g, "").trim();
+}
+
 export const PICKUP_MAPPINGS: Record<string, string> = {
     'HP': 'Hyatt Place',
     '녹색천막': 'A Green Tent (located behind the Hyatt Regency Hotel)',
