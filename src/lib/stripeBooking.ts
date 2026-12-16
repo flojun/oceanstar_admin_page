@@ -46,7 +46,9 @@ export async function createReservationFromSession(session: Stripe.Checkout.Sess
         .from('reservations')
         .select('order_id')
         .eq('order_id', order_id)
-        .single();
+        // .single() 은 콤보(1주문 2행)에서 "여러 행" 오류로 null 을 돌려줘 두 번째 호출이 또 넣었다 (S8C5NK).
+        .limit(1)
+        .maybeSingle();
 
     // 수동 캡처를 쓰면 캡처 전까지 session.payment_status 가 'unpaid' 로 남는다.
     // 'paid' 만 통과시키면 승인은 됐는데 예약이 안 만들어지고 바우처도 안 나간다.
