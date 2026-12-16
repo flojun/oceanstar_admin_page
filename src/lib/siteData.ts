@@ -1,5 +1,6 @@
 import { supabaseServer } from "@/lib/supabaseServer";
 import type { TourSetting } from "@/lib/tourUtils";
+import { getHawaiiDateStr } from "@/lib/timeUtils";
 
 /**
  * 고객 사이트(리뉴얼) 화면이 서버에서 읽는 데이터.
@@ -28,7 +29,7 @@ export async function getTourData(): Promise<{ tourSettings: TourSetting[]; bloc
             const data = await previewGet<{ tourSettings: TourSetting[]; blockedDates: BlockedDate[] }>("/api/settings");
             return { tourSettings: data.tourSettings ?? [], blockedDates: data.blockedDates ?? [] };
         }
-        const todayStr = new Date().toISOString().split("T")[0];
+        const todayStr = getHawaiiDateStr();   // UTC 날짜면 하와이 오후 2시부터 오늘 차단이 빠진다
         const [tours, blocked] = await Promise.all([
             supabaseServer.from("tour_settings").select("*"),
             supabaseServer.from("blocked_dates").select("*").gte("date", todayStr),

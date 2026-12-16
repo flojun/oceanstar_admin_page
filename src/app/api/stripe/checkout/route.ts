@@ -68,6 +68,26 @@ export async function POST(req: Request) {
             body.secondaryDate = body.tourDate;
         }
 
+        // 관리자가 막은 날짜·옵션(blocked_dates). 예약 창 달력이 막지만, 오래 열어 둔 창이나
+        // 직접 보낸 요청은 여기서 막는다. 스노클링 날은 그 상품·배 시간, 두 번째 활동 날은 그 상품으로 본다.
+        const blockChecks = [
+            { date: body.tourDate, ids: ['all', tourSetting.tour_id, body.comboTimeOption].filter(Boolean) },
+            ...(body.secondaryDate && body.secondaryDate !== body.tourDate
+                ? [{ date: body.secondaryDate, ids: ['all', tourSetting.tour_id] }] : []),
+        ];
+        for (const c of blockChecks) {
+            const { data: hit, error: blockErr } = await supabaseServer
+                .from('blocked_dates').select('tour_id').eq('date', c.date).in('tour_id', c.ids).limit(1);
+            if (blockErr) return NextResponse.json({ error: 'Failed to check blocked dates' }, { status: 500 });
+            if (hit?.length) {
+                return NextResponse.json({
+                    error: body.lang === 'en'
+                        ? 'The selected date is closed. Please choose another date.'
+                        : '선택하신 날짜는 마감되었습니다. 다른 날짜를 골라 주세요.',
+                }, { status: 400 });
+            }
+        }
+
         // Option Label
         let optionLabel = tourSetting.name;
         if (tourSetting.tour_id === 'morning1') optionLabel = '1부';

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
+import { getHawaiiDateStr } from '@/lib/timeUtils';
 
 export async function GET() {
     try {
@@ -11,7 +12,7 @@ export async function GET() {
         if (tourError) throw tourError;
 
         // 2. Fetch future blocked dates
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = getHawaiiDateStr();   // UTC 날짜면 하와이 오후 2시부터 오늘 차단이 빠진다
         const { data: blockedDates, error: blockedError } = await supabaseServer
             .from('blocked_dates')
             .select('*')

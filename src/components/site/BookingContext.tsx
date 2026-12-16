@@ -28,6 +28,16 @@ export function BookingProvider({
     const [state, setState] = useState<{ open: boolean; tour?: TourKey; n: number }>({ open: false, n: 0 });
     const open = useCallback((tour?: TourKey) => setState((s) => ({ open: true, tour, n: s.n + 1 })), []);
 
+    // 페이지는 5분 캐시라 관리자가 막은 직후엔 예전 차단 목록이다. 창을 열 때마다 새로 받는다.
+    const [blocked, setBlocked] = useState(blockedDates);
+    useEffect(() => {
+        if (!state.open) return;
+        fetch("/api/settings", { cache: "no-store" })
+            .then((r) => r.json())
+            .then((d) => { if (Array.isArray(d?.blockedDates)) setBlocked(d.blockedDates); })
+            .catch(() => {});
+    }, [state.open, state.n]);
+
     // ALOH 호스텔 QR(?ref=aloh · ?ref=aloh-sale). 같은 탭에서 다른 페이지로 옮겨 다녀도 ALOH 예약으로 남게 기억한다.
     const [partner, setPartner] = useState<Partner>();
     useEffect(() => {
@@ -68,7 +78,7 @@ export function BookingProvider({
                     lang={lang}
                     initialTour={state.tour}
                     tourSettings={tourSettings}
-                    blockedDates={blockedDates}
+                    blockedDates={blocked}
                     partner={partner}
                     onClose={() => setState((s) => ({ ...s, open: false }))}
                 />
