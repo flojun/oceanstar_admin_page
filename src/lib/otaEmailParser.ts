@@ -268,9 +268,17 @@ export function parseOtaDate(s: string): string {
  */
 export function optionFromTime(text: string): string {
     const m = text.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-    // 시각이 없어도 '선셋' 이면 3부다. 클룩은 "요청 시간: NA" 로 시각을 비워 보내는 예약이 있고,
-    // 그러면 옵션이 빈 채로 들어와 어느 배에 태울지 아무도 모른다.
-    if (!m) return /선셋|sunset/i.test(text) ? '3부' : '';
+    if (!m) {
+        // 시각이 없으면 **적혀 있는 부**를 쓴다. 클룩 포토리뷰 상품은 시각 없이
+        // 여행자 줄 끝 괄호에만 부가 온다: "5 x [📷 포토리뷰 특가] 성인(2부)".
+        // 여러 부가 섞인 그룹명("1부, 2부 …")은 어느 쪽인지 알 수 없으니 쓰지 않는다.
+        const parts = [...new Set(text.match(/[123]부/g) || [])];
+        if (parts.length === 1) return parts[0];
+
+        // 그것도 없으면 '선셋' 이 유일한 단서다. 클룩은 "요청 시간: NA" 로 시각을 비워 보내는
+        // 예약이 있고, 그러면 옵션이 빈 채로 들어와 어느 배에 태울지 아무도 모른다.
+        return /선셋|sunset/i.test(text) ? '3부' : '';
+    }
 
     let h = Number(m[1]);
     const mer = m[3]?.toUpperCase();

@@ -6,7 +6,7 @@
  *    (파싱 실패 시 메일을 읽음 처리하지 않으므로 데이터가 망가지지는 않는다)
  */
 import assert from 'node:assert';
-import { parseOtaEmail, isCustomerMessageSubject, isConfirmRequestSubject, orderIdFromSubject } from '../src/lib/otaEmailParser.ts';
+import { parseOtaEmail, isCustomerMessageSubject, isConfirmRequestSubject, orderIdFromSubject, optionFromTime } from '../src/lib/otaEmailParser.ts';
 
 const row = (label: string, value: string) => `<tr><td>${label}:</td><td>${value}</td></tr>`;
 
@@ -771,3 +771,30 @@ for (const subject of [
 ]) {
     assert.ok(!isConfirmRequestSubject(subject), `확정 독촉이 아님: ${subject}`);
 }
+
+// ---------------------------------------------------------------- 클룩 포토리뷰 (끝 괄호에 부)
+// 실제 메일. "요청 시간: NA" 라 시각이 없고, 여행자 줄 끝 괄호에만 부가 온다.
+const klookPhoto = parseOtaEmail(
+    `<table>
+      ${row('예약 확인 ID', 'ABC123456')}
+      ${row('요청 날짜', '2026-12-20')}
+      ${row('요청 시간', 'NA')}
+      ${row('패키지', '거북이 스노클링 + 해양 액티비티')}
+      ${row('여행자', '5 x [📷 포토리뷰 특가] 성인(2부)')}
+      ${row('영문 성', 'Mun')}
+      ${row('영문 이름', 'Kichun')}
+      ${row('숙박하시는 호텔 주소를 적어주세요.', '하얏트 플레이스 와이키키 비치')}
+      ${row('전화번호', '+82-01043216331')}
+      ${row('카카오톡', 'moondress')}
+    </table>`,
+    '클룩 예약 요청', 'Klook <noreply@klook.com>',
+);
+assert.ok(klookPhoto, '클룩 포토리뷰 파싱 실패');
+assert.equal(klookPhoto.option, '2부');
+assert.equal(klookPhoto.pax, '5명');
+assert.equal(klookPhoto.name, 'Kichun Mun');
+
+// 부가 여럿 섞인 그룹명은 믿지 않는다 (여기어때는 맨 뒤 시각이 진짜다)
+assert.equal(optionFromTime('1부, 2부 선택 가능 / 거북이 스노클링'), '');
+assert.equal(optionFromTime('1부, 2부 … / 크루즈 07:30'), '1부');   // 시각이 있으면 시각이 이긴다
+assert.equal(optionFromTime('[로맨틱] 선셋 크루즈 & 거북이 스노클링'), '3부');
