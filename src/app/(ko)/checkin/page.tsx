@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 import { CheckCircle2, XCircle, Loader2, Anchor, LogIn } from "lucide-react";
 
 // ---- HST Time Utils ----
@@ -45,7 +44,7 @@ const SESSION_STYLE: Record<string, string> = {
     "3부": "bg-amber-500 hover:bg-amber-600",
 };
 
-type Member = { id: string; name: string; pin: string | null; role: "crew" | "captain" };
+type Member = { name: string; role: "crew" | "captain" };
 type Schedule = { option: string };
 type AttendanceRecord = { option: string };
 
@@ -71,52 +70,37 @@ function CheckinContent() {
         if (urlPin) loginWithPin(urlPin);
     }, []);
 
+    // PIN 확인·조회·기록은 서버(/api/checkin)에서. 크루 테이블은 비로그인에 열려 있지 않다.
+    const callCheckin = async (body: { pin: string; option?: string }) => {
+        const res = await fetch("/api/checkin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        return { status: res.status, data: await res.json() };
+    };
+
+    const applyResult = (data: any) => {
+        setMember({ name: data.name, role: data.role });
+        setSchedules(data.schedules.map((option: string) => ({ option })));
+        setAttended(data.attended.map((option: string) => ({ option })));
+    };
+
     const loginWithPin = async (inputPin: string) => {
         if (!inputPin.trim()) return;
         setLoading(true);
         setError("");
         try {
-            // crew_members 먼저 조회
-            const { data: crewData } = await supabase
-                .from("crew_members")
-                .select("id, name, pin")
-                .eq("pin", inputPin.trim())
-                .single();
-
-            if (crewData) {
-                const found: Member = { ...crewData, role: "crew" };
-                setMember(found);
-                const [schedRes, attRes] = await Promise.all([
-                    supabase.from("crew_schedules").select("option").eq("crew_id", found.id).eq("date", todayStr),
-                    supabase.from("crew_attendance").select("option").eq("crew_id", found.id).eq("date", todayStr),
-                ]);
-                setSchedules(schedRes.data || []);
-                setAttended(attRes.data || []);
-                setStep("checkin");
+            const { status, data } = await callCheckin({ pin: inputPin.trim() });
+            if (status !== 200) {
+                setError(data.error || "Invalid PIN. Please check and try again.");
+                setStep("pin");
                 return;
             }
-
-            // captains 조회
-            const { data: captainData } = await supabase
-                .from("captains")
-                .select("id, name, pin")
-                .eq("pin", inputPin.trim())
-                .single();
-
-            if (captainData) {
-                const found: Member = { ...captainData, role: "captain" };
-                setMember(found);
-                const [schedRes, attRes] = await Promise.all([
-                    supabase.from("shift_captains").select("option").eq("captain_id", found.id).eq("date", todayStr),
-                    supabase.from("captain_attendance").select("option").eq("captain_id", found.id).eq("date", todayStr),
-                ]);
-                setSchedules(schedRes.data || []);
-                setAttended(attRes.data || []);
-                setStep("checkin");
-                return;
-            }
-
-            setError("Invalid PIN. Please check and try again.");
+            applyResult(data);
+            setStep("checkin");
+        } catch {
+            setError("Network error. Please try again.");
             setStep("pin");
         } finally {
             setLoading(false);
@@ -128,23 +112,16 @@ function CheckinContent() {
         setLoading(true);
         setError("");
         try {
-            const table = member.role === "captain" ? "captain_attendance" : "crew_attendance";
-            const idField = member.role === "captain" ? "captain_id" : "crew_id";
-            const { error } = await supabase.from(table).insert({
-                [idField]: member.id,
-                date: todayStr,
-                option,
-            });
-
-            if (error) {
-                if (error.code === "23505") {
-                    setError(`You already checked in for ${SESSION_LABEL[option]} today.`);
-                } else {
-                    setError(`Error: ${error.message}`);
-                }
+            const { status, data } = await callCheckin({ pin: pin.trim(), option });
+            if (status === 409) {
+                setError(`You already checked in for ${SESSION_LABEL[option]} today.`);
                 return;
             }
-            setAttended(prev => [...prev, { option }]);
+            if (status !== 200) {
+                setError(`Error: ${data.error}`);
+                return;
+            }
+            applyResult(data);
             setSuccessOpt(option);
             setConfirmingOption(null);
             setStep("done");
