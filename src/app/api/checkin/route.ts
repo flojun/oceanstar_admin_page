@@ -49,8 +49,8 @@ export async function POST(req: Request) {
             schedules: (sched.data || []).map((s) => s.option),
             attended: (att.data || []).map((a) => a.option),
         });
-    } catch (error: any) {
+    } catch (error) {
         console.error('checkin error:', error);
-        return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 });
+        return NextResponse.json({ error: (error as { message?: string })?.message || 'Server error' }, { status: 500 });
     }
 }

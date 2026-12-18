@@ -80,7 +80,7 @@ function CheckinContent() {
         return { status: res.status, data: await res.json() };
     };
 
-    const applyResult = (data: any) => {
+    const applyResult = (data: { name: string; role: Member["role"]; schedules: string[]; attended: string[] }) => {
         setMember({ name: data.name, role: data.role });
         setSchedules(data.schedules.map((option: string) => ({ option })));
         setAttended(data.attended.map((option: string) => ({ option })));
