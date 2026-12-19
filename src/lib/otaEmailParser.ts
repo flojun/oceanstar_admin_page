@@ -765,6 +765,7 @@ function parseZoomzoom(text: string, subject: string, kind: OtaEmailKind): Parse
  *   Full legal name as per passport(여권상 영문명) : CHO SEONG HOON
  *   Messenger ID(메신저 ID) : dcc70
  * 옵션 줄은 영문 뒤 괄호 안에 한글로 **같은 인원을 한 번 더** 적는다. 영문 쪽만 센다.
+ * 성인과 어린이는 **줄을 나눠** 온다(실제 메일 9306471: Adult*7 / Child*3). 첫 줄만 읽으면 어린이가 빠진다.
  * 수기 입력은 이름을 한글로, 연락처에 메신저 ID 를 적어 왔다. 그 모양을 그대로 따른다.
  */
 function waugValue(text: string, label: string, from = 0): string {
@@ -772,13 +773,24 @@ function waugValue(text: string, label: string, from = 0): string {
     return text.slice(from).match(new RegExp(`^${head}[^:\n]*:[ \t]*(.*)$`, 'm'))?.[1]?.trim() || '';
 }
 
+/** "Product Option" 부터 "Visit Date" 앞까지의 옵션 줄 전부. */
+function waugOptionLines(text: string): string[] {
+    const lines = text.split('\n').map((l) => l.trim());
+    const start = lines.findIndex((l) => l.startsWith('Product Option'));
+    if (start === -1) return [];
+    const len = lines.slice(start + 1).findIndex((l) => /^(Visit Date|Visit Time|\[)(\s*[:(]|Customer Detail|Reservation Detail)/.test(l));
+    const body = lines.slice(start + 1, len === -1 ? start + 2 : start + 1 + len);
+    return [lines[start].replace(/^Product Option[^:]*:?\s*/, ''), ...body].filter(Boolean);
+}
+
 function parseWaug(text: string): ParsedFields | null {
     const orderId = waugValue(text, 'Order ID').match(/\d+/)?.[0] || '';
     const tourDate = parseOtaDate(waugValue(text, 'Visit Date'));
     if (!orderId || !tourDate) return null;
 
-    const optionLine = field(text, 'Product Option');
-    const english = optionLine.split(' ([')[0];
+    const optionLines = waugOptionLines(text);
+    const optionLine = optionLines.join(' ');
+    const english = optionLines.map((l) => l.split(' ([')[0]).join(', ');
     let adult = 0;
     let child = 0;
     for (const m of english.matchAll(/(Adult|Child|Youth|Infant|Kid|Senior)[^*]*\*\s*(\d+)/gi)) {
@@ -786,7 +798,7 @@ function parseWaug(text: string): ParsedFields | null {
         else child += Number(m[2]);
     }
     if (adult + child === 0) {
-        for (const m of optionLine.matchAll(/(성인|아동|소아|유아|영아)[^*]*\*\s*(\d+)/g)) {
+        for (const m of optionLine.matchAll(/(성인|아동|어린이|소아|유아|영아)[^*]*\*\s*(\d+)/g)) {
             if (m[1] === '성인') adult += Number(m[2]);
             else child += Number(m[2]);
         }
