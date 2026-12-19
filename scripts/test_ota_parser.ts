@@ -703,6 +703,22 @@ assert.equal(waugKid.pax, '3명');
 assert.equal(waugKid.childCount, 1);
 assert.ok(waugKid.note.startsWith('(아1)'), waugKid.note);
 
+// 성인·어린이가 줄을 나눠 온다 (실제 메일 9306471 / 9300496 구조). 첫 줄만 읽으면 어린이가 빠진다.
+const waugAdultLine = `[❤️ Lowest Price] Waikiki Marine Activity Tour Adult (Ages 8 and older)*7 ([❤️ 최저가] 와이키키 해양 액티비티 투어 성인 (만 8세 이상)*7) 07:30-11:30`;
+const waugChildLine = `[❤️ Lowest Price] Waikiki Marine Activity Tour Child (Ages 3-7)*3 ([❤️ 최저가] 와이키키 해양 액티비티 투어 어린이 (만 3- 7세)*3) 07:30-11:30`;
+for (const lines of [[waugAdultLine, waugChildLine], [waugChildLine, waugAdultLine]]) {
+    const b = parseOtaEmail(
+        `${waugHead}Order ID : 9200002<br />Product Option :<br />${lines.join('<br />')}<br />Visit Date : 2026-12-19<br />Visit Time : 07:30-11:30<br /><br /><b>[Customer Detail]</b><br />Full legal name as per passport(여권상 영문명) : HONG GILDONG<br />Messenger ID(메신저 ID) : hong<br />${waugTail}`,
+        '[WAUG] New Booking Request (Order ID : 9200002)', waugFrom,
+    );
+    assert.ok(b, 'WAUG 성인·어린이 두 줄 파싱 실패');
+    assert.equal(b.pax, '10명');
+    assert.equal(b.adultCount, 7);
+    assert.equal(b.childCount, 3);
+    assert.equal(b.option, '1부');
+    assert.ok(b.note.startsWith('(아3)'), b.note);
+}
+
 // 신규 요청이 아닌 WAUG 메일은 읽지 않는다(사람에게 한 번 알린다)
 assert.equal(parseOtaEmail('<p>x</p>', '[WAUG] Booking Cancellation (Order ID : 9181379)', waugFrom), null);
 console.log('OK — WAUG 신규 요청 메일 (1부/2부/선셋, 한글 중복 인원 안 셈, 국문명)');
