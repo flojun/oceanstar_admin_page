@@ -36,11 +36,8 @@ update public.pickup_locations p
        ) as v(name, off)
  where p.name = v.name;
 
--- HIE(Holiday Inn Express): 바우처는 있는데 표에만 빠져 있었다.
--- 자사 웹사이트에는 노출하지 않는다(코드의 WEBSITE_HIDDEN_PICKUPS). 관리자·OTA 자동배정에서만 쓴다.
-insert into public.pickup_locations (name, lat, lng, time_1, time_2, offset_min)
-select 'HIE', 21.284113211275397, -157.8310788186476, '07:40', '10:40', 10
- where not exists (select 1 from public.pickup_locations where name = 'HIE');
+-- HIE(Holiday Inn Express)는 2026-12-20 폐지 — 모든 경로에서 뺐다. 다시 넣지 않는다.
+delete from public.pickup_locations where name = 'HIE';
 
 -- 2) 스케줄 정의: 이름 → 녹색천막 픽업 시각 ---------------------------------
 create table if not exists public.sunset_schedule_time (

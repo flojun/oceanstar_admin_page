@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { sunsetPickupTimes } from '@/lib/sunsetSchedule';
 import { getHawaiiDateStr } from '@/lib/timeUtils';
-import { WEBSITE_HIDDEN_PICKUPS } from '@/constants/pickupLocations';
 import type { PickupLocation } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +30,6 @@ function timeStringToMinutes(timeStr: string): number {
  * 픽업 장소 목록과 1·2·3부 픽업 시각.
  *
  *   ?date=YYYY-MM-DD  그 투어일의 선셋 스케줄로 time_3 을 채운다. 없으면 오늘(하와이) 기준.
- *   ?all=1            웹사이트에 숨기는 장소(WEBSITE_HIDDEN_PICKUPS, 예: HIE)까지 포함. 관리자 화면용.
  */
 export async function GET(request: Request) {
     try {
@@ -40,7 +38,6 @@ export async function GET(request: Request) {
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
             return NextResponse.json({ error: 'date 는 YYYY-MM-DD 형식이어야 합니다.' }, { status: 400 });
         }
-        const includeHidden = params.get('all') === '1';
 
         // Fetch pickup locations
         const { data: pickupLocations, error } = await supabaseServer
@@ -51,7 +48,6 @@ export async function GET(request: Request) {
             // 선셋 시각은 투어일의 스케줄로 계산한다. DB 를 못 읽으면 캐시(time_3 = 오늘 스케줄)로 대신한다.
             const sunset = await sunsetPickupTimes(date ?? getHawaiiDateStr());
             const finalLocations = (pickupLocations as PickupLocation[])
-                .filter((loc) => includeHidden || !WEBSITE_HIDDEN_PICKUPS.includes(loc.name))
                 .map((loc) => ({
                     ...loc,
                     time_3: sunset ? (sunset[loc.name] ?? null) : (loc.time_3 ? String(loc.time_3).slice(0, 5) : null),

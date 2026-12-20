@@ -120,8 +120,7 @@ export async function resolveVoucherFile(pickupLocation: string, option: string,
 }
 
 /**
- * 홈페이지 예약 화면엔 숨기는 관리자 전용 픽업 장소의 1·2부 시각.
- * HIE 는 이제 pickup_locations 에도 있다(웹사이트 노출은 WEBSITE_HIDDEN_PICKUPS 가 막는다). 이 표는 DB 를 못 읽을 때 대비용.
+ * pickup_locations 에서 뺀 장소의 1·2부 시각. HIE 는 2026-12-20 폐지 — 이미 HIE 로 잡힌 예약의 바우처·알림톡·여행사 표시용.
  */
 export const ADMIN_ONLY_PICKUP: Record<string, { time_1: string; time_2: string }> = {
     HIE: { time_1: '07:40', time_2: '10:40' },

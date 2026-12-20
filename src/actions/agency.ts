@@ -528,7 +528,7 @@ export async function cancelAgencyReservation(id: string, reserverName: string) 
 
 /**
  * 여행사 창·명단에 붙여 보여줄 픽업 시각. 장소명 → { "1부": "7:35", "2부": "10:35" }.
- * 출처는 관리자 알림톡과 같은 pickup_locations 표(+ 관리자 전용 HIE).
+ * 출처는 관리자 알림톡과 같은 pickup_locations 표(+ 폐지된 HIE, 옛 예약용).
  * 선셋·프라이빗은 시즌·운영자 판단으로 바뀌어 아직 보여주지 않는다(2026-11-30 보류).
  */
 export async function getAgencyPickupTimes(): Promise<Record<string, Record<string, string>>> {

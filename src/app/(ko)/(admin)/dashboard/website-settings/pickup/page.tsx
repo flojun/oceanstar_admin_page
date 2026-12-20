@@ -27,8 +27,7 @@ export default function PickupSettingsPage() {
     const fetchData = async () => {
         setIsLoading(true);
         try {
-            // 관리자는 웹사이트에 숨긴 장소(HIE)까지 본다
-            const res = await fetch('/api/pickup?all=1');
+            const res = await fetch('/api/pickup');
             const data = await res.json();
 
             if (!Array.isArray(data)) {

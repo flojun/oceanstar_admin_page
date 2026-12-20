@@ -10,18 +10,11 @@ export const PICKUP_LOCATIONS = [
     "르네상스",
     "알라모아나",
     "리츠칼튼",
-    "HIE",
     "카할라",
     "직접"
 ] as const;
 
 export type PickupLocation = typeof PICKUP_LOCATIONS[number];
-
-/**
- * pickup_locations 에는 있지만 자사 웹사이트(예약창·예약관리·맞춤결제)에는 내보내지 않는 장소.
- * 관리자 화면·OTA 자동배정·알림톡·바우처에서는 그대로 쓴다. /api/pickup 이 기본으로 거른다(?all=1 이면 포함).
- */
-export const WEBSITE_HIDDEN_PICKUPS: readonly string[] = ["HIE"];
 
 /**
  * 예약의 픽업 장소에서 괄호를 떼어 장소 코드만 남긴다. "HM (2:35)" → "HM", "WR(3:30)" → "WR".
@@ -45,7 +38,7 @@ export const PICKUP_MAPPINGS: Record<string, string> = {
     '르네상스': 'Renaissance Hotel',
     '알라모아나': 'Ala Moana Hotel',
     '리츠칼튼': 'Ritz Carlton Hotel',
-    'HIE': 'Holiday Inn Express',
+    'HIE': 'Holiday Inn Express', // 폐지(2026-12-20): 옛 예약 표시용
     '카할라': 'The Kahala Hotel & Resort',
     '직접': '개별 이동 (항구 직접 도착)'
 };
@@ -63,7 +56,7 @@ export const PICKUP_MAPPINGS_EN: Record<string, string> = {
     '르네상스': 'Renaissance Hotel',
     '알라모아나': 'Ala Moana Hotel',
     '리츠칼튼': 'Ritz Carlton Hotel',
-    'HIE': 'Holiday Inn Express',
+    'HIE': 'Holiday Inn Express', // 폐지(2026-12-20): 옛 예약 표시용
     '카할라': 'The Kahala Hotel & Resort',
     '직접': 'Self Arrival'
 };
