@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { stripeClient } from '@/lib/stripeBooking';
-import { captureDueAt } from '@/lib/captureSchedule';
+import { captureDueAt, hawaiiDateStr } from '@/lib/captureSchedule';
+import { expiryStamp, hasExpiryStamp, withExpiryStamp } from '@/lib/paymentExpiry';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import type Stripe from 'stripe';
 
 /**
- * 미캡처 결제를 캡처한다. 하루 1회, 하와이 20시(UTC 06:00).
+ * 미캡처 결제를 캡처한다. 하루 2회, 하와이 20시(UTC 06:00)·08시(UTC 18:00).
+ * 2회여야 만료 전 캡처 기회가 두 번 생긴다 (한 번 실행이 빠져도 만료되지 않게).
  *
  * 수동 캡처는 방치하면 승인이 만료되고 결제가 통째로 무효가 된다.
  * 실패는 반드시 사람이 봐야 하므로 Discord 로 알린다.
@@ -23,7 +25,7 @@ export async function GET(request: Request) {
 
     const { data: rows, error } = await supabaseServer
         .from('reservations')
-        .select('id, order_id, name, tour_date, option, source, pickup_location, created_at, payment_intent_id')
+        .select('id, order_id, name, tour_date, option, source, pickup_location, created_at, payment_intent_id, note')
         .not('payment_intent_id', 'is', null)
         .is('captured_at', null)
         // 웹사이트 예약은 '안내필요' 로 들어온다(stripeBooking). 운영자가 아직 '예약확정' 으로
@@ -44,7 +46,8 @@ export async function GET(request: Request) {
     }
 
     const now = new Date();
-    const result = { checked: byPaymentIntent.size, captured: 0, skipped: 0, failed: 0 };
+    const today = hawaiiDateStr(now);
+    const result = { checked: byPaymentIntent.size, captured: 0, skipped: 0, failed: 0, expired: 0 };
 
     for (const [paymentIntentId, group] of byPaymentIntent) {
         const primary = group[0];
@@ -57,9 +60,20 @@ export async function GET(request: Request) {
                 // 이미 캡처됐거나(대시보드 수동 캡처) 취소된 결제. DB만 맞춰준다.
                 await markCaptured(group, pi.status === 'succeeded' ? new Date() : null);
                 // 살아 있는 예약의 결제가 취소됐다 = 승인 만료로 돈을 못 받았다.
-                // 크론이 하루 1번이라 최근 24h 안에 취소된 것만 알리면 한 번만 울린다.
-                if (pi.status === 'canceled' && pi.canceled_at && now.getTime() - pi.canceled_at * 1000 < 86_400_000) {
-                    await sendDiscordUrgentAlert({
+                // 비고 맨 앞에 표식을 남긴다. 표식이 없던 건만 새로 알리므로 크론이 하루
+                // 빠져도 알림이 사라지지 않고, 이미 알린 건은 다시 울리지 않는다.
+                if (pi.status === 'canceled' && !group.every((r) => hasExpiryStamp(r.note))) {
+                    const stamp = expiryStamp(
+                        pi.cancellation_reason,
+                        pi.canceled_at ? new Date(pi.canceled_at * 1000) : now,
+                    );
+                    // 이미 지난 투어는 표시만 하고 알림·새예약함에 올리지 않는다
+                    // (배포 직후 옛 건이 몰려 울리지 않게).
+                    const upcoming = primary.tour_date >= today;
+                    await markExpired(group, stamp, upcoming);
+                    result.expired++;
+
+                    if (upcoming) await sendDiscordUrgentAlert({
                         title: '🚨 [결제 만료] 캡처 전에 승인이 풀렸습니다. 손님께 재결제를 받아야 합니다',
                         customerName: primary.name,
                         tourDate: primary.tour_date,
@@ -113,6 +127,20 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({ success: true, ...result });
+}
+
+async function markExpired(group: { id: string; note: string | null }[], stamp: string, flagForAdmin: boolean) {
+    for (const row of group) {
+        if (hasExpiryStamp(row.note)) continue;
+        const { error } = await supabaseServer
+            .from('reservations')
+            .update({
+                note: withExpiryStamp(row.note, stamp),
+                ...(flagForAdmin ? { is_admin_checked: false } : {}),
+            })
+            .eq('id', row.id);
+        if (error) console.error(`[capture-cron] 만료 표시 실패 ${row.id}:`, error);
+    }
 }
 
 async function markCaptured(group: { id: string }[], capturedAt: Date | null) {

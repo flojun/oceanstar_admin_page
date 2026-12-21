@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { toMinor } from '../src/lib/money.ts';
 import { captureDueAt, hawaiiDateStr } from '../src/lib/captureSchedule.ts';
+import { expiryStamp, hasExpiryStamp, withExpiryStamp } from '../src/lib/paymentExpiry.ts';
 import { percentAmount, remainingOf, toInputValue } from '../src/lib/refundAmounts.ts';
 import { basePrice, grossUp, feeAmount, resolveExchangeRate } from '../src/lib/pricing.ts';
 
@@ -75,6 +76,45 @@ check('하루 1번 크론(UTC 06:00)이 승인 시각과 상관없이 만료 전
         }
         assert.ok(run < captureBefore, `승인 ${h}:19Z -> ${run.toISOString()} 캡처, 만료 ${captureBefore.toISOString()}`);
     }
+});
+check('하루 2번 크론(UTC 06·18시)은 캡처할 차례를 한 번 놓쳐도 만료 전에 캡처한다', () => {
+    for (let h = 0; h < 24; h++) {
+        for (const days of [7, 5]) { // 7일 승인 카드, 짧은 승인(4일 18시간 근처)도 본다
+            const authorizedAt = new Date(Date.UTC(2026, 10, 14, h, 19));
+            const captureBefore = new Date(authorizedAt.getTime() + days * 86_400_000);
+            let run = new Date(Date.UTC(2026, 10, 15, 6));
+            while (run < captureDueAt({ tourDate: '2027-01-01', authorizedAt, captureBefore, now: run })) {
+                run = new Date(run.getTime() + 12 * 3_600_000);
+            }
+            const retry = new Date(run.getTime() + 12 * 3_600_000); // 첫 실행이 빠진 경우
+            assert.ok(retry < captureBefore, `${days}일 승인 ${h}:19Z -> 재시도 ${retry.toISOString()}, 만료 ${captureBefore.toISOString()}`);
+        }
+    }
+});
+
+console.log('\n결제 만료 표시 - 기타사항 맨 앞, 한 번만');
+check('카드 승인 만료는 [결제만료 하와이날짜]', () => {
+    // 11/22 20:34Z = 11/22 10:34 하와이
+    assert.equal(expiryStamp('expired', new Date('2026-11-22T20:34:00Z')), '[결제만료 2026-11-22 / 재결제 필요]');
+});
+check('하와이 날짜로 찍는다 (UTC 자정 직후는 하와이 전날)', () => {
+    assert.equal(expiryStamp('expired', new Date('2026-12-09T05:40:00Z')), '[결제만료 2026-12-08 / 재결제 필요]');
+});
+check('만료가 아닌 취소는 사유를 남긴다', () => {
+    assert.equal(expiryStamp('abandoned', new Date('2026-12-01T00:00:00Z')), '[결제취소됨 2026-11-30 / 사유: abandoned / 재결제 필요]');
+});
+check('표식은 맨 앞에 붙는다 (목록에서 잘리지 않게)', () => {
+    assert.equal(withExpiryStamp('(성2/아0) (예약번호 4BT5PU)', '[결제만료 2026-11-22 / 재결제 필요]'),
+        '[결제만료 2026-11-22 / 재결제 필요] (성2/아0) (예약번호 4BT5PU)');
+});
+check('이미 표식이 있으면 다시 붙이지 않는다', () => {
+    const once = withExpiryStamp('메모', '[결제만료 2026-11-22 / 재결제 필요]');
+    assert.equal(withExpiryStamp(once, '[결제만료 2026-11-23 / 재결제 필요]'), once);
+    assert.ok(hasExpiryStamp(once));
+});
+check('빈 비고도 처리', () => {
+    assert.equal(withExpiryStamp(null, '[결제만료 2026-11-22 / 재결제 필요]'), '[결제만료 2026-11-22 / 재결제 필요]');
+    assert.equal(hasExpiryStamp(null), false);
 });
 
 console.log('\n환불 비율 - 나머지는 고객에게 유리하게(올림)');
