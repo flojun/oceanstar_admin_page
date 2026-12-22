@@ -45,6 +45,26 @@ export default function RescheduleRequestsView() {
     // readRescheduleChange 가 둘을 같은 "from ➜ to" 로 맞춰 준다.
     const changeOf = (r: Reservation) => readRescheduleChange(r.note, r.tour_date, r.pickup_location);
 
+    // 칸마다 변경 전·후. 표식에 옛 값이 없는 칸(손님 요청·옛 표식)은 안 바뀐 걸로 본다.
+    const fieldsOf = (r: Reservation) => {
+        const c = changeOf(r);
+        const o = c.fromOther;
+        const rows: [string, string | null | undefined, string | null | undefined][] = [
+            ["날짜", c.fromDate, c.toDate],
+            ["옵션", o.option, r.option],
+            ["인원", o.pax, r.pax],
+            ["픽업", c.fromPickup, c.toPickup],
+            ["예약자명", o.name, r.name],
+            ["연락처", o.contact, r.contact],
+        ];
+        return rows.map(([label, from, to]) => {
+            const before = from ?? to ?? "";
+            const after = to ?? "";
+            const show = (v: string) => (label === "날짜" ? formatDateDisplay(v) : v) || "-";
+            return { label, from: show(before), to: show(after), changed: before !== after };
+        });
+    };
+
     const openProcessModal = (reservation: Reservation) => {
         setSelectedReservation(reservation);
         const change = changeOf(reservation);
@@ -110,6 +130,7 @@ export default function RescheduleRequestsView() {
             <div className="grid gap-4">
                 {requests.map((request) => {
                     const change = changeOf(request);
+                    const changed = fieldsOf(request).filter((f) => f.changed);
                     return (
                         <div 
                             key={request.id} 
@@ -130,12 +151,19 @@ export default function RescheduleRequestsView() {
                                     <span className="text-[11px] px-1.5 py-0.5 rounded font-medium bg-amber-50 text-amber-700" title="OTA 에서 이미 확정된 변경이라 날짜는 반영해 두었습니다">반영됨</span>
                                 )}
                                 <span className="text-[11px] text-gray-400">{request.source}</span>
-                                <span className="text-xs text-gray-500 line-through">{formatDateDisplay(change.fromDate)}</span>
-                                <span className="text-blue-500 font-bold text-xs">➜</span>
-                                <span className="font-bold text-blue-600 text-xs">{formatDateDisplay(change.toDate)}</span>
-                                <span className="text-xs text-gray-500">{request.pax}</span>
-                                <span className="text-xs text-gray-400 truncate max-w-[120px]" title={change.toPickup}>{change.toPickup}</span>
-                                <span className="text-xs text-gray-400 truncate max-w-[100px]" title={request.contact}>{request.contact}</span>
+                                <span className="text-xs text-gray-500">{formatDateDisplay(request.tour_date)} {request.option} {request.pax}</span>
+                                <div className="basis-full flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+                                    {changed.length === 0 ? (
+                                        <span className="text-gray-400">바뀐 칸 없음 — 메모를 확인하세요</span>
+                                    ) : changed.map((f) => (
+                                        <span key={f.label} className="whitespace-nowrap">
+                                            <span className="text-gray-400 mr-1">{f.label}</span>
+                                            <span className="text-gray-500 line-through">{f.from}</span>
+                                            <span className="text-blue-500 font-bold mx-1">➜</span>
+                                            <span className="font-bold text-blue-600">{f.to}</span>
+                                        </span>
+                                    ))}
+                                </div>
                             </div>
                         </div>
                     );
@@ -153,25 +181,26 @@ export default function RescheduleRequestsView() {
                             </h3>
                         </div>
                         <div className="p-6 space-y-4 overflow-y-auto min-h-0">
-                            <div className="bg-gray-50 p-3 rounded text-sm space-y-1 border border-gray-200">
-                                <p><span className="font-bold w-20 inline-block text-gray-500">예약자:</span> {selectedReservation.name}</p>
-                                <p><span className="font-bold w-20 inline-block text-gray-500">인원:</span> {selectedReservation.pax}</p>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4 mt-2">
-                                <div className="p-4 bg-gray-100 rounded-lg text-gray-500">
-                                    <p className="text-xs font-bold mb-2">변경 전</p>
-                                    <p className="font-medium text-sm mb-1">{changeOf(selectedReservation).fromDate}</p>
-                                    <p className="text-xs">{changeOf(selectedReservation).fromPickup}</p>
-                                </div>
-                                <div className="p-4 bg-blue-50 rounded-lg border border-blue-200 text-blue-800">
-                                    <p className="text-xs font-bold mb-2 text-blue-600">
-                                        {changeOf(selectedReservation).applied ? "변경 후 (이미 반영됨)" : "변경 희망 정보"}
-                                    </p>
-                                    <p className="font-bold text-sm mb-1">{newDate}</p>
-                                    <p className="text-xs font-medium">{newPickup}</p>
-                                </div>
-                            </div>
+                            <table className="w-full text-sm border border-gray-200 rounded overflow-hidden">
+                                <thead className="bg-gray-50 text-xs text-gray-500">
+                                    <tr>
+                                        <th className="px-3 py-2 text-left w-20">항목</th>
+                                        <th className="px-3 py-2 text-left">변경 전</th>
+                                        <th className="px-3 py-2 text-left text-blue-600">
+                                            {changeOf(selectedReservation).applied ? "변경 후 (이미 반영됨)" : "변경 희망"}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {fieldsOf(selectedReservation).map((f) => (
+                                        <tr key={f.label} className={`border-t border-gray-100 ${f.changed ? "bg-blue-50" : "text-gray-400"}`}>
+                                            <td className="px-3 py-2 font-bold text-xs text-gray-500">{f.label}</td>
+                                            <td className={`px-3 py-2 ${f.changed ? "text-gray-500 line-through" : ""}`}>{f.from}</td>
+                                            <td className={`px-3 py-2 ${f.changed ? "font-bold text-blue-700" : ""}`}>{f.to}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
 
                             {/* OTA·여행사 변경은 이미 그 내용으로 옮겨 둔 상태다. 승인은 '확인했다' 는 도장이다. */}
                             <p className="text-xs text-blue-600 font-bold">

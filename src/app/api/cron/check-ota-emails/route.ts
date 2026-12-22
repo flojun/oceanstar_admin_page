@@ -409,6 +409,7 @@ async function requestDateChange(target: Target, b: OtaBooking, stamp: string, s
                 `${target.note || ''} ${stamp}`,
                 target.tour_date || '',
                 target.pickup_location || '',
+                { option: target.option, pax: target.pax },
             ),
         })
         .eq('id', target.id);

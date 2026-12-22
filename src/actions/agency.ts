@@ -410,12 +410,18 @@ export async function updateAgencyReservation(id: string, input: ReservationUpda
         const prior = readRescheduleChange(existing.note, existing.tour_date, existing.pickup_location);
         const fromDate = prior.applied ? prior.fromDate : existing.tour_date;
         const fromPickup = prior.applied ? prior.fromPickup : existing.pickup_location;
+        const fromOther = {
+            option: prior.fromOther.option ?? existing.option,
+            pax: prior.fromOther.pax ?? existing.pax,
+            name: prior.fromOther.name ?? existing.name,
+            contact: prior.fromOther.contact ?? existing.contact,
+        };
 
         const { data, error } = await supabase
             .from("reservations")
             .update({
                 ...pickAgencyEditable(updates),
-                note: withAppliedDateMarker(newNote, fromDate || "", fromPickup || ""),
+                note: withAppliedDateMarker(newNote, fromDate || "", fromPickup || "", fromOther),
                 status: "변경요청",
                 is_admin_checked: false, // Uncheck it so Admin reviews the modification
             })

@@ -10,8 +10,14 @@ const note = withAppliedDateMarker('[GYG 예약변경 수신]', '2026-11-10', '�
 const ota = readRescheduleChange(note, '2026-11-20', '알라모아나');
 assert.deepEqual(ota, {
     fromDate: '2026-11-10', fromPickup: '힐튼',
-    toDate: '2026-11-20', toPickup: '알라모아나', applied: true,
+    toDate: '2026-11-20', toPickup: '알라모아나', applied: true, fromOther: {},
 });
+
+// 옵션·인원·이름·연락처도 옛 값으로 남는다. 빈 값도 "있었다" 로 남고, > 는 표식을 끊지 않게 뺀다.
+const full = withAppliedDateMarker('메모', '2026-11-10', '힐튼', { option: '1부', pax: '2명', name: '홍<길>동', contact: '' });
+assert.deepEqual(readRescheduleChange(full, '2026-11-10', '힐튼').fromOther,
+    { option: '1부', pax: '2명', name: '홍길동', contact: '' });
+assert.equal(stripRescheduleMarkers(full), '메모');
 
 // --- 손님 요청: 아직 안 옮김. 행은 옛 날짜(11-10), 표식에 희망 날짜(11-20) ---
 // /api/reschedule 이 붙이는 문자열 그대로.
@@ -19,7 +25,7 @@ const req = '메모\n\n[변경요청] <NewDate:2026-11-20> <NewPickup:알라모�
 const guest = readRescheduleChange(req, '2026-11-10', '힐튼');
 assert.deepEqual(guest, {
     fromDate: '2026-11-10', fromPickup: '힐튼',
-    toDate: '2026-11-20', toPickup: '알라모아나', applied: false,
+    toDate: '2026-11-20', toPickup: '알라모아나', applied: false, fromOther: {},
 });
 
 // 승인하면 표식만 사라지고 메모는 남는다 (두 모양 다)
