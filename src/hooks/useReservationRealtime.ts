@@ -21,7 +21,8 @@ interface UseReservationRealtimeOptions {
     onCountRefresh?: () => void;
 }
 
-const STATUS_CHANGE_ALERTS = ["변경요청", "취소요청", "예약대기"];
+// '예약대기' 는 넣지 않는다. 새로 들어올 때(INSERT)는 새 예약 알림이 울리고, 그 뒤 수정은 관리자가 정리하는 것뿐이다.
+const STATUS_CHANGE_ALERTS = ["변경요청", "취소요청"];
 
 export function useReservationRealtime({ onEvent, onCountRefresh }: UseReservationRealtimeOptions) {
     const onEventRef = useRef(onEvent);
@@ -31,6 +32,10 @@ export function useReservationRealtime({ onEvent, onCountRefresh }: UseReservati
     useEffect(() => { onCountRefreshRef.current = onCountRefresh; }, [onCountRefresh]);
 
     useEffect(() => {
+        // UPDATE 이벤트에는 이전 status 가 없다(old 에 id 만 온다). 이미 요청 상태인 예약을 기억해 두지 않으면
+        // 그 예약의 인원·옵션만 고쳐도 상태가 바뀐 것처럼 매번 알림이 울린다.
+        const knownStatus = new Map<string, string>();
+
         const channel = supabase
             .channel("admin_reservation_realtime")
             .on(
@@ -51,10 +56,12 @@ export function useReservationRealtime({ onEvent, onCountRefresh }: UseReservati
                             type = "general_update";
                         }
                     } else if (payload.eventType === "UPDATE") {
-                        const newStatus = (payload.new as any)?.status;
-                        // Check if current status is an alertable status change
-                        if (STATUS_CHANGE_ALERTS.includes(newStatus)) {
-                            type = "status_change";
+                        const { id, status } = payload.new as { id: string; status: string };
+                        if (STATUS_CHANGE_ALERTS.includes(status)) {
+                            if (knownStatus.get(id) !== status) type = "status_change";
+                            knownStatus.set(id, status);
+                        } else {
+                            knownStatus.delete(id);
                         }
                     }
 
@@ -67,7 +74,11 @@ export function useReservationRealtime({ onEvent, onCountRefresh }: UseReservati
                     });
                 }
             )
-            .subscribe();
+            .subscribe(async (state) => {
+                if (state !== "SUBSCRIBED") return;
+                const { data } = await supabase.from("reservations").select("id, status").in("status", STATUS_CHANGE_ALERTS);
+                data?.forEach(r => knownStatus.set(r.id, r.status));
+            });
 
         return () => {
             supabase.removeChannel(channel);
