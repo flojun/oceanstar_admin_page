@@ -42,10 +42,12 @@ export default function CustomTextEditor({
     const inputRef = useRef<HTMLInputElement>(null);
     const [value, setValue] = useState((row as any)[column.key] ?? "");
 
-    // Sync value if row changes externally (important for Always-On)
+    // Sync value if this cell changes externally (important for Always-On).
+    // row 전체를 보면 자동 저장으로 줄이 갱신될 때 입력 중이던 글자가 지워진다.
+    const cellValue = (row as any)[column.key] ?? "";
     useLayoutEffect(() => {
-        setValue((row as any)[column.key] ?? "");
-    }, [row, column.key]);
+        setValue(cellValue);
+    }, [cellValue]);
 
     // Auto-Focus when selected (Always-Edit Mode)
     useEffect(() => {
@@ -96,6 +98,7 @@ export default function CustomTextEditor({
 
         const tempRow = { ...row, [column.key]: newValue };
         const parsedRow = smartParseRow(tempRow);
+        setValue(parsedRow[column.key] ?? ""); // "4" → "4명" 처럼 정리된 값이 원래 값과 같아도 화면에 반영
         onRowChange(parsedRow, true);
     };
 

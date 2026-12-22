@@ -1,7 +1,7 @@
 "use client";
 
 import "react-data-grid/lib/styles.css";
-import React, { useEffect, useState, useRef, useMemo, useCallback } from "react";
+import React, { useEffect, useLayoutEffect, useState, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { DataGrid, RenderEditCellProps, FillEvent, DataGridHandle } from "react-data-grid";
 import { Save, Settings, Plus, Undo, Redo } from "lucide-react";
@@ -159,6 +159,17 @@ function AllReservationsContent() {
     const changedRowIdsRef = useRef<Set<string>>(new Set());
     const rowsRef = useRef<any[]>([]);
     const searchResultsRef = useRef<any[] | null>(null);
+    // 새 줄이 저장되며 받은 DB 값 (_grid_id 기준). 저장 전 상태를 들고 있던 쪽(실행취소, 늦게 닫힌 편집칸)이
+    // 그 줄을 다시 isNew 로 되돌리면 같은 예약이 한 번 더 insert 되므로, 언제든 이 값으로 바로잡는다.
+    const savedNewRowsRef = useRef(new Map<string, { id: string; receipt_date: string; created_at: string }>());
+    const adoptSavedRow = (row: any) => {
+        const saved = row.isNew ? savedNewRowsRef.current.get(row._grid_id) : undefined;
+        if (!saved) return row;
+        const { isNew: _isNew, ...rest } = row;
+        return { ...rest, id: saved.id, created_at: saved.created_at, receipt_date: rest.receipt_date || saved.receipt_date };
+    };
+    // 편집·저장은 rowsRef 를 최신 상태로 믿는다. setRows 만 부르는 곳(목록 불러오기 등)도 여기서 따라온다.
+    useLayoutEffect(() => { rowsRef.current = rows; }, [rows]);
     const [loading, setLoading] = useState(true);
     const gridContainerRef = useRef<HTMLDivElement>(null);
     const gridRef = useRef<DataGridHandle>(null);
@@ -243,7 +254,8 @@ function AllReservationsContent() {
 
     // Helper to update rows with history tracking
     // isHistoryAction: true if called from undo/redo (don't push to history)
-    const updateRowsWithHistory = (newRows: any[], newChangedIds: Set<string>, isHistoryAction = false) => {
+    const updateRowsWithHistory = (nextRows: any[], newChangedIds: Set<string>, isHistoryAction = false) => {
+        const newRows = nextRows.map(adoptSavedRow);
         if (!isHistoryAction) {
             // Push current state to history before changing, IF we aren't at the tip
             // Wait, standard undo implementation:
@@ -330,116 +342,52 @@ function AllReservationsContent() {
         }
     }, [history, historyIndex]);
 
-    // Single Row Update Handler for Always-On Editors
-    const handleSingleRowChange = useCallback((updatedRow: any) => {
-        setRows(prevRows => {
-            const idx = prevRows.findIndex(r => (r as any)._grid_id === (updatedRow as any)._grid_id);
-            if (idx === -1) return prevRows;
+    // 셀 수정은 "어느 줄의 어느 칸이 무슨 값이 됐나"만 받아서 최신 줄에 얹는다.
+    // 편집칸이 들고 있는 줄 전체를 믿으면, 편집 중에 끝난 자동 저장(새 줄 → DB 예약)을 되돌려 중복 예약이 생긴다.
+    const applyCellEdits = (edits: { row: any; key: string }[], checkCapacity = false) => {
+        const nextRows = [...rowsRef.current];
+        const nextSearch = searchResultsRef.current ? [...searchResultsRef.current] : null;
+        const nextChangedIds = new Set(changedRowIdsRef.current);
+        const toCheck: any[] = [];
+        let changed = false;
 
-            const newRows = [...prevRows];
-            newRows[idx] = updatedRow;
+        edits.forEach(({ row, key }) => {
+            const inSearch = nextSearch?.find(r => r._grid_id === row._grid_id);
+            const current = adoptSavedRow(inSearch ?? nextRows.find(r => r._grid_id === row._grid_id) ?? {});
+            if (!current._grid_id) return;
 
-            // We also need to update changedRowIds
-            if (updatedRow.id && !updatedRow.isNew) {
-                setChangedRowIds(prev => {
-                    const next = new Set(prev);
-                    next.add(updatedRow.id);
-                    changedRowIdsRef.current = next;
-                    return next;
-                });
+            const edited = smartParseRow({ ...current, [key]: row[key] });
+            if (edited[key] === current[key]) return;
+            changed = true;
+            nextChangedIds.add(edited.id);
+
+            if (checkCapacity && ['tour_date', 'option', 'pax'].includes(key) && edited.tour_date && edited.option && edited.pax) {
+                edited._capacityStatus = 'checking'; // Instant visual feedback
+                toCheck.push(edited);
             }
 
-            // History?
-            // Ideally we debate if every keystroke/blur should push history.
-            // For now, let's skip history for high-frequency updates or debounce it?
-            // But CustomTextEditor only calls onRowChange on BLUR or Enter.
-            // So pressing Enter/Blurring IS a history-worthy event.
-
-            // But we can't call setHistory inside setRows easily without ref.
-            // Let's rely on the useEffect or just call updateRowsWithHistory wrapper?
-            // updateRowsWithHistory requires Passing the FULL new array.
-            // But we are inside a callback.
-
-            return newRows;
+            // 검색 결과와 전체 목록은 같은 예약이라도 _grid_id 가 다르다
+            const put = (list: any[]) => {
+                let i = list.findIndex(r => r._grid_id === edited._grid_id);
+                if (i === -1) i = list.findIndex(r => r.id === edited.id);
+                if (i !== -1) list[i] = { ...edited, _grid_id: list[i]._grid_id };
+            };
+            put(nextRows);
+            if (nextSearch) put(nextSearch);
         });
 
-        // This is tricky. updateRowsWithHistory works on the *current* state.
-        // If we use setRows(callback), we are safe from race conditions but harder to push history.
-        // Let's use the functional approach but trigger history update separately if needed?
-        // Or just use updateRowsWithHistory directly if we trust 'rows' dependency?
-        // 'rows' is a dependency of useMemo(columns), so this function is recreated on rows change.
-        // So 'rows' is fresh.
-
-    }, []);
-
-    // Redefining handleSingleRowChange to use updateRowsWithHistory directly
-    // This allows history tracking.
-    const handleSingleRowChangeDirect = useCallback((updatedRow: any) => {
-        const updatedGlobalRows = [...rows];
-        const updatedSearchResults = searchResults ? [...searchResults] : null;
-
-        const nextChangedIds = new Set(changedRowIds);
-        if (updatedRow.id && !updatedRow.isNew) {
-            nextChangedIds.add(updatedRow.id);
+        if (!changed) return;
+        if (nextSearch) {
+            setSearchResults(nextSearch);
+            searchResultsRef.current = nextSearch;
         }
+        updateRowsWithHistory(nextRows, nextChangedIds);
+        toCheck.forEach(r => checkOverbooking(r));
+    };
 
-        let found = false;
-
-        // Update in global rows (try _grid_id first, then fall back to id)
-        let idx = updatedGlobalRows.findIndex(r => (r as any)._grid_id === (updatedRow as any)._grid_id);
-        if (idx === -1 && updatedRow.id && !updatedRow.isNew) {
-            // Fallback: search results have different _grid_id than global rows
-            idx = updatedGlobalRows.findIndex(r => r.id === updatedRow.id);
-        }
-        if (idx !== -1) {
-            const currentLatest = updatedGlobalRows[idx];
-            const mergedRow = { ...currentLatest, ...updatedRow };
-
-            // Prevent Stale Editor Props from reverting a background-saved row back to "isNew"
-            if ((currentLatest as any).id && !(currentLatest as any).isNew && updatedRow.isNew) {
-                delete mergedRow.isNew;
-                mergedRow.id = currentLatest.id; // Restore DB ID
-                mergedRow.receipt_date = currentLatest.receipt_date;
-                mergedRow.created_at = currentLatest.created_at;
-            }
-
-            // Preserve the global row's _grid_id to avoid breaking grid key tracking
-            updatedGlobalRows[idx] = { ...mergedRow, _grid_id: (currentLatest as any)._grid_id };
-            found = true;
-        }
-
-        // Update in search results
-        if (updatedSearchResults) {
-            const searchIdx = updatedSearchResults.findIndex(r => (r as any)._grid_id === (updatedRow as any)._grid_id);
-            if (searchIdx !== -1) {
-                const currentLatestSearch = updatedSearchResults[searchIdx];
-                const mergedSearch = { ...currentLatestSearch, ...updatedRow };
-
-                if ((currentLatestSearch as any).id && !(currentLatestSearch as any).isNew && updatedRow.isNew) {
-                    delete mergedSearch.isNew;
-                    mergedSearch.id = currentLatestSearch.id;
-                    mergedSearch.receipt_date = currentLatestSearch.receipt_date;
-                    mergedSearch.created_at = currentLatestSearch.created_at;
-                }
-
-                updatedSearchResults[searchIdx] = { ...mergedSearch, _grid_id: (currentLatestSearch as any)._grid_id };
-                found = true;
-            }
-        }
-
-        if (!found) return;
-
-        if (updatedSearchResults) {
-            setSearchResults(updatedSearchResults);
-            searchResultsRef.current = updatedSearchResults;
-        }
-        updateRowsWithHistory(updatedGlobalRows, nextChangedIds);
-
-    }, [rows, searchResults, changedRowIds, updateRowsWithHistory]);
-
-    // Ref to always point to the latest handler (avoids stale closure in columns useMemo)
-    const handleSingleRowChangeDirectRef = useRef(handleSingleRowChangeDirect);
-    handleSingleRowChangeDirectRef.current = handleSingleRowChangeDirect;
+    // 열려 있던 편집칸은 옛 렌더의 콜백을 부르므로, 항상 최신 함수로 연결한다
+    const applyCellEditsRef = useRef(applyCellEdits);
+    applyCellEditsRef.current = applyCellEdits;
 
     // Navigation Handler for Always-Edit Inputs
     const handleEditorNavigation = useCallback((action: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' | 'TAB' | 'ENTER' | 'SHIFT_TAB', rowIdx: number, colIdx: number) => {
@@ -819,71 +767,8 @@ function AllReservationsContent() {
         return updatedRow;
     }, []);
 
-    const handleRowsChange = (newRows: any[], { indexes }: { indexes: number[] }) => {
-        const newChangedIds = new Set(changedRowIds);
-        const updatedGlobalRows = [...rows];
-        const updatedSearchResults = searchResults ? [...searchResults] : null;
-
-        indexes.forEach((index) => {
-            const oldRow = filteredRows[index];
-            let newRow = newRows[index];
-            newRow = { ...smartParseRow(newRow), _grid_id: oldRow._grid_id };
-
-            // Overbooking Trigger
-            if (newRow.tour_date !== oldRow.tour_date || newRow.option !== oldRow.option || newRow.pax !== oldRow.pax) {
-                if (newRow.tour_date && newRow.option && newRow.pax) {
-                    (newRow as any)._capacityStatus = 'checking'; // Instant visual feedback
-                    checkOverbooking(newRow);
-                }
-            } else {
-                // Preserve status if not changed
-                (newRow as any)._capacityStatus = (oldRow as any)._capacityStatus;
-                (newRow as any)._capacityMsg = (oldRow as any)._capacityMsg;
-            }
-
-            const hasChanged = Object.keys(newRow).some((k) => {
-                const key = k as keyof Reservation;
-                return oldRow[key] !== newRow[key];
-            });
-
-            if (hasChanged) {
-                newChangedIds.add(newRow.id!);
-            }
-
-            // Sync with searchResults if active
-            if (updatedSearchResults) {
-                const currentLatestSearch = updatedSearchResults[index];
-                if ((currentLatestSearch as any).id && !(currentLatestSearch as any).isNew && newRow.isNew) {
-                    delete newRow.isNew;
-                    newRow.id = currentLatestSearch.id;
-                    newRow.receipt_date = currentLatestSearch.receipt_date;
-                    newRow.created_at = currentLatestSearch.created_at;
-                }
-                updatedSearchResults[index] = newRow;
-            }
-
-            // Sync with global rows
-            let globalIdx = updatedGlobalRows.findIndex(r => (r as any)._grid_id === newRow._grid_id);
-            if (globalIdx === -1 && newRow.id && !newRow.isNew) {
-                globalIdx = updatedGlobalRows.findIndex(r => r.id === newRow.id);
-            }
-            if (globalIdx >= 0) {
-                const currentLatest = updatedGlobalRows[globalIdx];
-                if ((currentLatest as any).id && !(currentLatest as any).isNew && newRow.isNew) {
-                    delete newRow.isNew;
-                    newRow.id = currentLatest.id;
-                    newRow.receipt_date = currentLatest.receipt_date;
-                    newRow.created_at = currentLatest.created_at;
-                }
-                updatedGlobalRows[globalIdx] = { ...newRow, _grid_id: (currentLatest as any)._grid_id };
-            }
-        });
-
-        if (updatedSearchResults) {
-            setSearchResults(updatedSearchResults);
-            searchResultsRef.current = updatedSearchResults;
-        }
-        updateRowsWithHistory(updatedGlobalRows, newChangedIds);
+    const handleRowsChange = (newRows: any[], { indexes, column }: { indexes: number[]; column: { key: string } }) => {
+        applyCellEditsRef.current(indexes.map(i => ({ row: newRows[i], key: column.key })), true);
     };
 
     useEffect(() => {
@@ -1382,6 +1267,9 @@ function AllReservationsContent() {
             return;
         }
 
+        // 여기부터 changedRowIdsRef 에는 저장하는 동안 새로 고친 줄만 쌓인다 (끝난 뒤 다음 저장에 포함)
+        changedRowIdsRef.current = new Set(skippedIds);
+
         try {
             const inserts: any[] = [];
             const updates: any[] = [];
@@ -1469,11 +1357,25 @@ function AllReservationsContent() {
                 item.created_at = new Date(insertBaseTime - idx * 1000).toISOString();
             });
 
-            let insertedData: any[] | null = null;
             if (inserts.length > 0) {
                 const { data, error: insertError } = await supabase.from("reservations").insert(inserts).select();
                 if (insertError) throw insertError;
-                insertedData = data;
+                // 곧바로 DB id 를 붙인다. 아래 수정 저장이 실패해도 다음 저장에서 또 insert 되지 않도록.
+                const dbIdByTempId = new Map<string, string>();
+                actualInsertedLocalRows.forEach((local, i) => {
+                    const dbRow = data?.[i];
+                    if (!dbRow) return;
+                    savedNewRowsRef.current.set(local._grid_id, { id: dbRow.id, receipt_date: dbRow.receipt_date, created_at: dbRow.created_at });
+                    dbIdByTempId.set(local.id, dbRow.id);
+                });
+                changedRowIdsRef.current = new Set(Array.from(changedRowIdsRef.current, id => dbIdByTempId.get(id) ?? id));
+
+                rowsRef.current = rowsRef.current.map(adoptSavedRow);
+                setRows(rowsRef.current);
+                if (searchResultsRef.current) {
+                    searchResultsRef.current = searchResultsRef.current.map(adoptSavedRow);
+                    setSearchResults(searchResultsRef.current);
+                }
             }
 
             if (updates.length > 0) {
@@ -1481,39 +1383,7 @@ function AllReservationsContent() {
                 if (updateError) throw updateError;
             }
 
-            const cleanRows = (arr: any[]) => {
-                let modified = false;
-                const newArr = arr.map(r => {
-                    if (r.isNew) {
-                        const insertIdx = actualInsertedLocalRows.findIndex(ir => ir._grid_id === r._grid_id);
-                        if (insertIdx !== -1 && insertedData && insertedData[insertIdx]) {
-                            modified = true;
-                            const dbRow = insertedData[insertIdx];
-                            const { isNew, ...rest } = r;
-                            return { ...rest, id: dbRow.id, receipt_date: dbRow.receipt_date, created_at: dbRow.created_at };
-                        }
-                    }
-                    return r;
-                });
-                return modified ? newArr : arr;
-            };
-
-            const updatedGlobal = cleanRows(rowsRef.current);
-            if (updatedGlobal !== rowsRef.current) {
-                setRows(updatedGlobal);
-                rowsRef.current = updatedGlobal;
-            }
-
-            if (searchResultsRef.current) {
-                const updatedSearch = cleanRows(searchResultsRef.current);
-                if (updatedSearch !== searchResultsRef.current) {
-                    setSearchResults(updatedSearch);
-                    searchResultsRef.current = updatedSearch;
-                }
-            }
-
-            setChangedRowIds(skippedIds);
-            changedRowIdsRef.current = skippedIds;
+            setChangedRowIds(changedRowIdsRef.current);
 
             if (!isAutoSave) {
                 alert(`저장 완료 (추가: ${inserts.length}건, 수정: ${updates.length}건)`);
@@ -1521,6 +1391,8 @@ function AllReservationsContent() {
                 // 그리드에서 갑자기 사라져 아래쪽 행이 위로 당겨져 보이는(데이터가 덮어씌워진 것처럼 보이는) 버그를 방지합니다.
             }
         } catch (error: any) {
+            changedRowIdsRef.current = new Set([...latestChangedIds, ...changedRowIdsRef.current]);
+            setChangedRowIds(changedRowIdsRef.current);
             console.error("Save error details:", JSON.stringify(error, null, 2), error);
             alert(`저장 중 오류가 발생했습니다.\n${error?.message || JSON.stringify(error) || '알 수 없는 오류'}`);
         } finally {
@@ -1648,7 +1520,7 @@ function AllReservationsContent() {
                         isSelected={isSelected}
                         textAlign="center"
                         formatDisplay={formatDateDisplay}
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1661,7 +1533,7 @@ function AllReservationsContent() {
             width: 80,
             cellClass: "select-none p-0 text-center",
             headerCellClass: "text-center",
-            editorOptions: { commitOnOutsideClick: true },
+            editorOptions: { commitOnOutsideClick: true, closeOnExternalRowChange: false },
             renderCell: ({ row }: any) => {
                 const status = row.status;
                 let className = "text-gray-600";
@@ -1699,7 +1571,7 @@ function AllReservationsContent() {
                         isAlwaysOn={true}
                         isSelected={isSelected}
                         textAlign="center"
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1724,7 +1596,7 @@ function AllReservationsContent() {
                         isAlwaysOn={true}
                         isSelected={isSelected}
                         textAlign="center"
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1747,7 +1619,7 @@ function AllReservationsContent() {
                         isSelected={isSelected}
                         textAlign="center"
                         formatDisplay={formatDateDisplay}
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1782,7 +1654,7 @@ function AllReservationsContent() {
                         isAlwaysOn={true}
                         isSelected={isSelected}
                         textAlign="center"
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1821,7 +1693,7 @@ function AllReservationsContent() {
                     </div>
                 );
             },
-            editorOptions: { commitOnOutsideClick: true }
+            editorOptions: { commitOnOutsideClick: true, closeOnExternalRowChange: false }
         },
         {
             key: "pickup_location",
@@ -1833,7 +1705,7 @@ function AllReservationsContent() {
             renderCell: (props: any) => {
                 return <div className="w-full h-full flex items-center justify-center px-1">{props.row.pickup_location}</div>;
             },
-            editorOptions: { commitOnOutsideClick: true }
+            editorOptions: { commitOnOutsideClick: true, closeOnExternalRowChange: false }
         },
         {
             key: "contact",
@@ -1851,7 +1723,7 @@ function AllReservationsContent() {
                         isAlwaysOn={true}
                         isSelected={isSelected}
                         textAlign="center"
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1872,7 +1744,7 @@ function AllReservationsContent() {
                         {...props}
                         isAlwaysOn={true}
                         isSelected={isSelected}
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
@@ -1893,7 +1765,7 @@ function AllReservationsContent() {
                         {...props}
                         isAlwaysOn={true}
                         isSelected={isSelected}
-                        onRowChange={(newRow: any) => handleSingleRowChangeDirectRef.current(newRow)}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
                         onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
                     />
                 );
