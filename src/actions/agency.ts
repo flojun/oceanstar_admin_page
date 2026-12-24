@@ -219,6 +219,15 @@ async function checkBlocked(tourDate: string, option: string): Promise<string | 
     return data?.length ? "선택하신 날짜와 시간은 마감되어 예약할 수 없습니다." : null;
 }
 
+/** 이 날 관리자가 막은 옵션(1부·2부·3부·프라이빗). 예약 창이 고르기 전에 '마감' 으로 보여준다. 저장 때는 checkBlocked 가 다시 본다 */
+export async function getAgencyBlockedOptions(tourDate: string): Promise<string[]> {
+    const session = await getAgencySession();
+    if (!session.id || !tourDate) return [];
+    const { data } = await getSupabase().from("blocked_dates").select("tour_id").eq("date", tourDate);
+    const ids = (data || []).map((b) => b.tour_id);
+    return ["1부", "2부", "3부", "프라이빗"].filter((o) => ids.includes("all") || ids.includes(OPTION_TO_TOUR_ID[o]));
+}
+
 // Fields an agency partner may set on a reservation. Everything else on the
 // row (status, settlement_*, is_admin_checked, expected_refund, vehicle_*,
 // agency_id, source, order_id, ...) is admin-owned or server-owned and must

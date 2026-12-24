@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { Reservation, ReservationStatus } from "@/types/reservation";
-import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation } from "@/actions/agency";
+import { createAgencyReservation, updateAgencyReservation, cancelAgencyReservation, getAgencyBlockedOptions } from "@/actions/agency";
 import { PICKUP_LOCATIONS } from "@/constants/pickupLocations";
 import { isAgencyCancelOpen, agencyDayRuleError } from "@/lib/timeUtils";
 import { stripRescheduleMarkers } from "@/lib/rescheduleNote";
@@ -83,6 +83,15 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
     const originalPickup = (mode === "edit" && reservation?.pickup_location) || "";
     const legacyPickup = originalPickup && !isListedPickup(originalPickup) ? originalPickup : "";
 
+    // 관리자가 이 날 막아 둔 옵션. 고를 때 '마감' 으로 보여준다.
+    const [blockedOptions, setBlockedOptions] = useState<string[]>([]);
+    useEffect(() => {
+        let stale = false;
+        getAgencyBlockedOptions(formData.tour_date).then((b) => { if (!stale) setBlockedOptions(b); });
+        return () => { stale = true; };
+    }, [formData.tour_date]);
+    const optionLabel = (o: string) => (o === "3부" ? "선셋" : o);
+
     // 패널이 떠 있는 동안 배경 스크롤을 막는다 (모바일 사파리 등).
     useEffect(() => {
         document.body.style.overflow = "hidden";
@@ -97,6 +106,10 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
         const dayErr = dateOrOptionChanged ? agencyDayRuleError(formData.tour_date, formData.option) : null;
         if (dayErr) {
             alert(dayErr);
+            return;
+        }
+        if (dateOrOptionChanged && blockedOptions.includes(formData.option)) {
+            alert(`${formData.tour_date} ${optionLabel(formData.option)}은(는) 마감되어 예약할 수 없습니다.`);
             return;
         }
         const pickup = formData.pickup_location.trim();
@@ -190,6 +203,11 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                                     }}
                                     className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition caret-indigo-600 cursor-text" />
                                 <p className="text-[11px] text-gray-500">일요일 불가 · 선셋은 월~목만</p>
+                                {blockedOptions.length > 0 && (
+                                    <p className="text-[11px] font-bold text-red-600">
+                                        {blockedOptions.length === 4 ? "이 날은 휴무입니다" : `마감: ${blockedOptions.map(optionLabel).join(", ")}`}
+                                    </p>
+                                )}
                             </div>
                             <div className="space-y-1">
                                 <label className="block text-sm font-bold text-gray-700">투어 옵션 <span className="text-red-500">*</span></label>
@@ -200,13 +218,15 @@ function FormPanel({ mode, reservation, agencyName, onClose, onSaved }: FormProp
                                     }}
                                     className="w-full text-sm font-medium p-3 border border-gray-300 rounded-lg focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white"
                                 >
-                                    <option value="1부">1부</option>
-                                    <option value="2부">2부</option>
+                                    {["1부", "2부"].map((o) => (
+                                        <option key={o} value={o} disabled={blockedOptions.includes(o)}>{o}{blockedOptions.includes(o) ? " (마감)" : ""}</option>
+                                    ))}
                                     {/* 창에는 '선셋', DB 에는 '3부' (actions/agency.ts toDbOption 설명 참고) */}
-                                    <option value="3부" disabled={!!agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부")}>
-                                        {agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부") ? "선셋 (월~목만)" : "선셋"}
+                                    <option value="3부" disabled={blockedOptions.includes("3부") || (!!agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부"))}>
+                                        {blockedOptions.includes("3부") ? "선셋 (마감)"
+                                            : agencyDayRuleError(formData.tour_date, "3부") && !agencyDayRuleError(formData.tour_date, "1부") ? "선셋 (월~목만)" : "선셋"}
                                     </option>
-                                    <option value="프라이빗">프라이빗</option>
+                                    <option value="프라이빗" disabled={blockedOptions.includes("프라이빗")}>프라이빗{blockedOptions.includes("프라이빗") ? " (마감)" : ""}</option>
                                 </select>
                             </div>
                         </div>
