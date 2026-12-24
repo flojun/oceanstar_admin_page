@@ -66,3 +66,30 @@ assert.equal(detectEmailType('여행문의에 대한 새로운 메세지가 있�
 assert.equal(detectEmailType('[판매시작] 상품 판매가 시작되었습니다.'), null);
 
 console.log('OK — 확정완료 / 예약취소 / 취소요청 접수 + 제목 판정 5종');
+
+// ── 2026-12 바뀐 양식: 이름이 '예약자', 인원이 생기고, '여행자' 는 라벨 문구만 있다.
+// 실제로 온 메일의 양식 그대로 (이름·번호는 가명).
+const newFormat = parseMyRealTripEmail(
+    `<table>
+     ${row('예약번호', 'EXP-20261224-00000000')}
+     ${row('상품명', '[후기18000개·루프탑배·전용차량]거북이스노클링+5종해양+라면+인생샷 (옵션:선셋)')}
+     ${row('옵션명', '성인, 거북이 스노클링+해양 액티비티')}
+     ${row('여행일', '2026-12-26 ~ 2026-12-26')}
+     ${row('예약자', '홍길동')}
+     ${row('예약자 영문 성, 이름', 'HONG, GILDONG')}
+     ${row('인원', '2명')}
+     ${row('여행자 영문 성, 이름', 'HONG, GILDONG')}
+     </table>`,
+    '[확정완료] 2026-12-26 / [후기18000개·루프탑배·전용차량]거북이스노클링 상품 예약이 확정되었습니다.',
+);
+assert.ok(newFormat, '새 양식 파싱 실패');
+assert.equal(newFormat.reservation.travelerName, '홍길동');   // "영문 성, 이름" 이 들어가면 안 된다
+assert.equal(newFormat.reservation.pax, '2명');
+assert.equal(newFormat.reservation.tourDate, '2026-12-26');
+assert.equal(newFormat.reservation.orderNumber, 'EXP-20261224-00000000');
+
+// 옛 양식은 그대로 (인원은 없으니 빈 문자열)
+assert.equal(confirmed.reservation.travelerName, '최원철');
+assert.equal(confirmed.reservation.pax, '');
+
+console.log('OK — 마이리얼트립 새 양식/옛 양식 둘 다');

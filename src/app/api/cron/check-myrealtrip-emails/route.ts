@@ -181,6 +181,7 @@ export async function GET(request: Request) {
                                 .insert({
                                     order_id: reservation.orderNumber,
                                     name: reservation.travelerName,
+                                    pax: reservation.pax || null,
                                     tour_date: reservation.tourDate,
                                     source: 'M',
                                     status: '예약대기',
@@ -258,6 +259,7 @@ export async function GET(request: Request) {
                                     .insert({
                                         order_id: reservation.orderNumber,
                                         name: reservation.travelerName,
+                                        pax: reservation.pax || null,
                                         tour_date: reservation.tourDate,
                                         source: 'M',
                                         status: '예약확정',

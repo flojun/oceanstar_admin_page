@@ -8,6 +8,13 @@
  *   옵션명      아동, 거북이 스노클링+해양 액티비티
  *   여행일      2026-08-05 ~ 2026-08-05
  *   여행자      최원철
+ *
+ * 2026-12 부터 양식이 바뀌었다. 이름이 한 칸 더 들어가고 인원이 생겼다:
+ *   예약자              홍길동          ← 한글 이름. 이걸 쓴다.
+ *   예약자 영문 성, 이름  HONG, GILDONG
+ *   인원                2명
+ *   여행자 영문 성, 이름  HONG, GILDONG / KIM, CHULSOO   ← 동행자까지 나열
+ * 옛 양식의 '여행자' 를 그대로 찾으면 라벨 문구 "영문 성, 이름" 이 이름 자리에 들어간다.
  */
 
 export type MRTEmailType = 'pending' | 'confirmed' | 'cancelled' | 'cancel_request';
@@ -20,6 +27,7 @@ export interface MRTReservation {
     optionName: string;      // "아동, 거북이 스노클링+해양 액티비티"
     tourDate: string;        // "2026-08-05" (YYYY-MM-DD)
     travelerName: string;    // "최원철"
+    pax: string;             // "2명" (새 양식에만 있다. 옛 양식은 빈 문자열)
 }
 
 export interface MRTParseResult {
@@ -108,6 +116,18 @@ function extractOrderNumber(html: string): string | null {
 }
 
 /**
+ * 라벨이 값 자리로 딸려 들어온 것을 걸러내고 쓸 만한 첫 이름을 돌려준다.
+ * "영문 성, 이름" 은 라벨 문구지 사람 이름이 아니다. 실제로 그게 예약자명으로 들어간 적이 있다.
+ */
+function firstName(...candidates: Array<string | null>): string {
+    for (const v of candidates) {
+        const name = (v || '').trim();
+        if (name && !/영문\s*성|^이름$|성\s*,\s*이름/.test(name)) return name;
+    }
+    return '';
+}
+
+/**
  * 마이리얼트립 이메일을 파싱하여 예약 정보 추출
  * @param html 이메일 HTML 본문
  * @param subject 이메일 제목
@@ -125,10 +145,11 @@ export function parseMyRealTripEmail(html: string, subject: string): MRTParseRes
             return null;
         }
 
-        // 여행자 이름 추출 (필수)
-        const travelerName = extractField(html, '여행자');
+        // 이름 추출 (필수). 새 양식은 '예약자', 옛 양식은 '여행자'.
+        // 새 양식에서 '여행자' 를 찾으면 라벨 문구가 그대로 잡히므로 반드시 '예약자' 를 먼저 본다.
+        const travelerName = firstName(extractField(html, '예약자'), extractField(html, '여행자'));
         if (!travelerName) {
-            console.error('[MRT Parser] 여행자 이름을 찾을 수 없습니다.');
+            console.error('[MRT Parser] 예약자 이름을 찾을 수 없습니다.');
             return null;
         }
 
@@ -144,6 +165,9 @@ export function parseMyRealTripEmail(html: string, subject: string): MRTParseRes
             return null;
         }
 
+        // 인원 추출 (새 양식에만 있다). "2명"
+        const pax = extractField(html, '인원') || '';
+
         // 옵션명 추출 (선택, 없으면 빈 문자열)
         const optionName = extractField(html, '옵션명') || '';
 
@@ -158,6 +182,7 @@ export function parseMyRealTripEmail(html: string, subject: string): MRTParseRes
                 optionName,
                 tourDate,
                 travelerName,
+                pax,
             },
         };
     } catch (error) {
