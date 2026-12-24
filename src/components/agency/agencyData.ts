@@ -47,6 +47,9 @@ export const AGENCY_CLOSED_STATUSES = ["취소", "취소요청"];
 export const isClosedReservation = (r: Pick<Reservation, "status">) =>
     AGENCY_CLOSED_STATUSES.includes(r.status);
 
+/** 여행사에게 보이는 상태 이름. 관리자가 취소 처리한 건('취소')은 '취소완료' 로 보인다 */
+export const agencyStatusLabel = (status: string) => (status === "취소" ? "취소완료" : status);
+
 /** 1부, 2부, 3부 순서로, 그 밖의 옵션(선셋 등)은 뒤에 이름순 */
 export function compareOption(a: string, b: string): number {
     const na = a.match(/^(\d+)부/);

@@ -16,6 +16,7 @@ import {
     shiftDateStr,
     usePickupTimes,
     pickupWithTime,
+    agencyStatusLabel,
 } from "@/components/agency/agencyData";
 import { AgencyReservationForm, AgencyCancelButton, requestAgencyCancel } from "@/components/agency/AgencyReservationForm";
 
@@ -249,10 +250,10 @@ function RosterSection({ title, subtitle, rows, muted, showOption, onEdit, onCan
                                             : r.status === "변경요청" ? "bg-blue-100 text-blue-800 border-blue-200"
                                             : muted ? "bg-red-50 text-red-600 border-red-100"
                                                 : "bg-gray-100 text-gray-700 border-gray-200")}>
-                                        {r.status}
+                                        {agencyStatusLabel(r.status)}
                                     </span>
                                 </td>
-                                <td className={cn("px-4 py-2.5 text-center font-bold", muted ? "line-through" : "text-gray-900")}>{r.name}</td>
+                                <td className={cn("px-4 py-2.5 text-center font-bold", r.status === "취소" ? "line-through" : !muted && "text-gray-900")}>{r.name}</td>
                                 {showOption && <td className="px-4 py-2.5 text-center font-bold">{r.option}</td>}
                                 <td className="px-4 py-2.5 text-center">{r.pax}</td>
                                 <td className="px-4 py-2.5 text-center">{pickupWithTime(r.pickup_location, r.option, pickupTimes)}</td>

@@ -5,7 +5,7 @@ import { Reservation } from "@/types/reservation";
 import { getAgencyAvailabilityWeekly } from "@/actions/agency";
 import { Plus, Calendar as CalIcon, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { AgencyReservationForm, AgencyCancelButton, requestAgencyCancel } from "@/components/agency/AgencyReservationForm";
-import { usePickupTimes, pickupWithTime } from "@/components/agency/agencyData";
+import { usePickupTimes, pickupWithTime, agencyStatusLabel } from "@/components/agency/agencyData";
 
 export default function AgencyDashboardPage() {
     const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -303,13 +303,13 @@ export default function AgencyDashboardPage() {
                                     let statusColor = "bg-gray-100 text-gray-700";
                                     if(res.status === '예약확정') statusColor = "bg-emerald-100 text-emerald-800 border-emerald-200";
                                     if(res.status === '변경요청') statusColor = "bg-blue-100 text-blue-800 border-blue-200";
-                                    if(isCancelled) statusColor = "bg-red-50 text-red-600 border-red-100 line-through";
+                                    if(isCancelled) statusColor = "bg-red-50 text-red-600 border-red-100";
 
                                     return (
                                         <tr key={res.id} className={`hover:bg-indigo-50/40 transition-colors group ${isCancelled ? 'bg-red-50/10 opacity-70' : 'bg-white'} divide-x divide-gray-100`}>
                                             <td className="px-5 py-3">
                                                 <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded text-[11px] font-bold border ${statusColor}`}>
-                                                    {res.status}
+                                                    {agencyStatusLabel(res.status)}
                                                 </span>
                                             </td>
                                             <td className="px-5 py-3 text-center font-bold text-gray-900">{res.name}</td>
