@@ -314,6 +314,51 @@ export async function GET(request: Request) {
                                 candidates = data || [];
                             }
 
+                            // 다른 행에 "[동일 예약 합침: 번호]" 로 붙여 둔 예약번호의 취소.
+                            // 그 행의 order_id 는 다른 번호라 위 두 검색으로는 못 찾는다(2026-11 강도희 건).
+                            // 같은 팀 일부만 빠진 것이라 행 전체를 취소요청으로 보내면 안 된다.
+                            // (취소요청 화면의 처리 버튼은 행을 통째로 '취소' 로 마감한다.)
+                            // 부분취소처럼 '안내필요' 로 올리고 인원은 사람이 맞춘다.
+                            if (candidates.length === 0 && r.orderNumber) {
+                                const { data: mergedRows } = await supabaseServer
+                                    .from('reservations').select('id, status, note, pax, option')
+                                    .eq('source', 'M')
+                                    .like('note', `%동일 예약 합침: ${r.orderNumber}%`)
+                                    .not('status', 'in', '("취소","취소요청")');
+                                if (mergedRows && mergedRows.length === 1) {
+                                    const merged = mergedRows[0];
+                                    const label = parsed.type === 'cancel_request' ? '취소요청 접수' : '예약취소';
+                                    const stamp = `[합친 예약번호 ${r.orderNumber} ${label} 수신: ${getHawaiiDateStr()} — 인원 확인 필요]`;
+                                    const { error: mergedError } = await supabaseServer
+                                        .from('reservations')
+                                        .update({
+                                            status: '안내필요',
+                                            is_admin_checked: false,
+                                            note: `${merged.note || ''} ${stamp}`.trim(),
+                                        })
+                                        .eq('id', merged.id);
+                                    if (mergedError) {
+                                        console.error('[MRT Cron] 합친 예약 취소 UPDATE 실패:', mergedError);
+                                        errors++;
+                                        continue; // SEEN 안 붙임 → 다음 실행에서 재시도
+                                    }
+                                    cancelProcessed++;
+                                    const sent = await sendDiscordUrgentAlert({
+                                        title: `✂️ [일부 취소] 마이리얼트립 ${label} — 합친 예약번호`,
+                                        customerName: r.travelerName,
+                                        tourDate: r.tourDate,
+                                        option: merged.option || r.optionName,
+                                        pax: merged.pax || undefined,
+                                        source: '마이리얼트립',
+                                        orderNumber: r.orderNumber,
+                                        detail: `다른 예약 행에 합쳐 둔 번호가 취소됐습니다. ${merged.status} → 안내필요 (현재 인원 ${merged.pax || '미입력'}). 남은 인원을 맞춰 주세요.`,
+                                    });
+                                    if (sent) slackAlertsSent++;
+                                    await client.messageFlagsAdd(msg.uid, [PROCESSED, '\\Seen'], { uid: true });
+                                    continue;
+                                }
+                            }
+
                             // 0건이면 만들지 않고, 2건 이상이면 어느 쪽인지 알 수 없으니 손대지 않는다.
                             if (candidates.length !== 1) {
                                 cancelUnmatched++;

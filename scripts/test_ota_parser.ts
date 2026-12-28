@@ -425,14 +425,28 @@ assert.equal(yeogiNew.pax, '2명');
 assert.equal(yeogiNew.adultCount, 2);
 assert.ok(yeogiNew.note.includes('260909100034E9GT1'), '예약확인 URL 이 note 에 없다');
 
-// 여기어때 취소 메일은 아직 포맷을 모른다 → 파싱하지 말고 안읽음으로 남겨야 한다
+// 여기어때 취소 메일 — 실제 메일(2026-12-01, 김일주 12/15 2부) 그대로. 예전엔 null 로 버려서 DB 에 예약확정으로 남았다.
+const yeogiCancel = parseOtaEmail(
+    '・상품: [통합후기15,000개·루프탑배·무료픽업]하와이 거북이스노클링+5종해양+라면 (옵션:선셋)<br/>・옵션: 2부 오후 거북이 스노클링 <br/>・추가 옵션: -<br/>・총 인원: 2명 (성인x2)<br/>・이용일: 2026.12.15(화)<br/><br/>취소 내역 확인하기: https://tna.goodchoice.kr/reservation/detail/26110211008638GT1',
+    '[여기어때] 예약이 취소되었어요. 취소된 예약 내용을 꼭 확인해주세요.',
+    '여기어때 <noreply@yeogi.com>',
+);
+assert.ok(yeogiCancel, 'yeogi cancel 파싱 실패');
+assert.equal(yeogiCancel.kind, 'cancel');
+assert.equal(yeogiCancel.source, '여기어때');
+assert.equal(yeogiCancel.orderId, '26110211008638GT1');
+assert.equal(yeogiCancel.tourDate, '2026-12-15');
+assert.equal(yeogiCancel.option, '2부');   // 상품명 끝 "(옵션:선셋)" 에 끌려 3부가 되면 안 된다
+// 자리표시자 이름으로 다른 여기어때 예약에 2순위 매칭되면 안 된다
+assert.equal(yeogiCancel.name, '');
+
+// 여기어때 확정·취소가 아닌 메일은 여전히 안읽음으로 남긴다
 assert.equal(
-    parseOtaEmail('<p>예약이 취소되었습니다</p>', '[여기어때] 예약이 취소되었어요.', '여기어때 <noreply@yeogi.com>'),
+    parseOtaEmail('<p>안내</p>', '[여기어때] 예약 안내', '여기어때 <noreply@yeogi.com>'),
     null,
-    '여기어때 취소 메일은 아직 null 이어야 한다',
 );
 
-console.log('OK — 17건 파싱 + 여기어때 취소 보류 확인');
+console.log('OK — 18건 파싱 + 여기어때 취소 확인');
 
 // ---------------------------------------------------------------- 손님 메시지 알림 거르기
 // 실제로 받은 제목들. 왼쪽은 디스코드로 울리면 안 되고, 오른쪽은 울려야 한다.

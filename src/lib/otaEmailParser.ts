@@ -113,7 +113,7 @@ export const OTA_SUBJECT: Record<OtaPlatform, string[]> = {
     klook: ['예약', '취소'],  // 예약내역 확정 / 예약 요청 / 확정된 예약 취소 / **부분 취소**(제목에 '예약' 없음)
     gyg: ['Booking', 'cancelled'],
     viator: ['Booking'],      // New Booking for… / Cancelled Booking:…
-    yeogi: ['예약'],          // 예약이 확정되었어요
+    yeogi: ['예약'],          // 예약이 확정되었어요 / 예약이 취소되었어요
     // "827433 [한국어 가이드] … 예약이 접수되었습니다.(Booking Received)"
     // 같은 주소로 오는 로그인 인증번호·채팅 알림 메일은 제목에 둘 다 없어서 걸리지 않는다.
     triple: ['Booking', '예약'],
@@ -363,7 +363,7 @@ export function detectPlatform(from: string, subject: string): OtaPlatform | nul
 /**
  * 취소 메일인지. 판정은 제목 기준(본문의 "cancellation policy" 오탐 회피).
  * Viator 만 본문 "Booking Canceled" 를 보조로 본다.
- * 여기어때는 취소 메일 샘플이 없어서 이번 범위 밖 → null 을 돌려 파싱 실패시킨다.
+ * 여기어때 취소 메일 제목: "[여기어때] 예약이 취소되었어요. 취소된 예약 내용을 꼭 확인해주세요."
  */
 function detectKind(platform: OtaPlatform, subject: string, text: string): OtaEmailKind | null {
     switch (platform) {
@@ -383,7 +383,10 @@ function detectKind(platform: OtaPlatform, subject: string, text: string): OtaEm
             // "GYG… was cancelled" 와 "A booking has been canceled - S… - GYG…" 두 가지로 온다.
             return /was cancelled|has been canceled/i.test(subject) ? 'cancel' : 'new';
         case 'yeogi':
-            // 취소 메일 포맷 미확인. "확정" 메일만 처리하고 나머지는 안읽음으로 남긴다.
+            // 취소 메일은 확정 메일과 본문 양식이 같고(상품·옵션·총 인원·이용일 + 예약 링크)
+            // 제목만 "예약이 취소되었어요" 로 다르다. 예전엔 취소 메일을 null 로 버려서
+            // 취소된 예약이 DB 에 '예약확정' 으로 남았다(2026-12 김재환·김일주 건).
+            if (/취소/.test(subject)) return 'cancel';
             return /확정/.test(subject) ? 'new' : null;
         case 'triple':
             // **취소를 먼저 본다.** 취소 메일 제목도 "취소 접수가 들어왔습니다" 라서
@@ -615,8 +618,8 @@ function yeogiOption(option: string): string {
     return /선셋|sunset/i.test(option) ? '3부' : '';
 }
 
-function parseYeogi(text: string): ParsedFields | null {
-    // 예약번호 필드가 따로 없다. 예약확인 URL 끝 토큰이 예약번호.
+function parseYeogi(text: string, kind: OtaEmailKind): ParsedFields | null {
+    // 예약번호 필드가 따로 없다. 예약확인(취소 메일은 "취소 내역 확인하기") URL 끝 토큰이 예약번호.
     const url = text.match(/https?:\/\/\S*reservation\/detail\/([A-Za-z0-9]+)/);
     const orderId = url?.[1] || '';
     const tourDate = parseOtaDate(field(text, '이용일'));
@@ -639,7 +642,9 @@ function parseYeogi(text: string): ParsedFields | null {
     return {
         orderId,
         // 여기어때 메일에는 고객명·연락처·픽업이 아예 없다. 운영자가 링크 열어 채운다.
-        name: '(여기어때 확인필요)',
+        // 취소 메일에서는 이름을 비워 둔다. 자리표시자 이름으로 2순위 매칭(출처+이름+투어일)이
+        // 돌면 같은 날 아직 이름을 안 채운 다른 여기어때 예약을 엉뚱하게 취소요청으로 보낼 수 있다.
+        name: kind === 'cancel' ? '' : '(여기어때 확인필요)',
         tourDate,
         option: yeogiOption(option),
         pax: `${adult + child || headcount}명`,
@@ -861,7 +866,7 @@ export function parseOtaEmail(html: string, subject: string, from: string): OtaB
         platform === 'klook' ? parseKlook(text)
             : platform === 'gyg' ? (kind === 'update' ? parseGygUpdate(text) : parseGyg(text))
                 : platform === 'viator' ? (kind === 'update' ? parseViatorUpdate(text) : parseViator(text))
-                    : platform === 'yeogi' ? parseYeogi(text)
+                    : platform === 'yeogi' ? parseYeogi(text, kind)
                         : platform === 'triple' ? parseTriple(text, kind)
                             : platform === 'waug' ? parseWaug(text)
                                 : parseZoomzoom(text, subject, kind);
