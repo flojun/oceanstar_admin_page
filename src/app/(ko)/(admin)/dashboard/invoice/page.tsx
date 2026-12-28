@@ -4,14 +4,8 @@ import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { Download, Settings, Save, Trash2, Plus, Loader2, X, RefreshCw } from "lucide-react";
 import ExcelJS from "exceljs";
-
-interface InvoicePrice {
-    source: string;
-    price_regular_adult: number | null;
-    price_regular_child: number | null;
-    price_sunset_adult: number | null;
-    price_sunset_child: number | null;
-}
+import { buildInvoiceLines, isPaidAmountRow, WEBSITE_SOURCES, type InvoicePrice, type InvoiceReservation } from "@/lib/invoice";
+import { resolveExchangeRate } from "@/lib/pricing";
 
 export default function InvoiceManager() {
     // UI states
@@ -30,6 +24,9 @@ export default function InvoiceManager() {
 
     // Data States
     const [reservations, setReservations] = useState<any[]>([]);
+    // 웹사이트 콤보의 짝 행(다른 반기에 있을 수 있다)과 원화 결제 환산 환율
+    const [orderRows, setOrderRows] = useState<InvoiceReservation[]>([]);
+    const [krwPerUsd, setKrwPerUsd] = useState(() => resolveExchangeRate(null));
     const [loadingRecords, setLoadingRecords] = useState(false);
 
     useEffect(() => {
@@ -97,7 +94,8 @@ export default function InvoiceManager() {
     // DB에 "팜" 또는 "팜투어"로 저장된 건 모두 "팜투어"로 통합 조회
     // 자사 웹사이트는 국문("웹사이트")·영문("웹사이트(EN)")·예전 수기 입력("웹")을 통합 조회
     const SOURCE_ALIASES: Record<string, string[]> = {
-        '웹사이트': ['웹사이트', '웹사이트(EN)', '웹'],
+        '웹사이트': WEBSITE_SOURCES,
+        'KTB': ['KTB', 'kTB', 'Ktb', 'ktb'],
         '타미스': ['타미스', '탐'],
         '팜투어': ['팜투어', '팜'],
         '헬로우': ['헬로우', '핼로우', '헬로', '핼로'],
@@ -154,27 +152,50 @@ export default function InvoiceManager() {
         if (error) {
             alert(`조회 중 오류 발생: ${error.message}`);
         } else {
-            setReservations(data || []);
+            try {
+                await loadPaidAmountContext(data || []);
+                setReservations(data || []);
+            } catch (e) {
+                // 짝 행 없이 계산하면 콤보가 이중 청구된다. 틀린 금액을 보여주느니 멈춘다.
+                setReservations([]);
+                alert(`결제 금액 조회 중 오류 발생: ${e instanceof Error ? e.message : e}`);
+            }
         }
 
         setLoadingRecords(false);
     };
 
-    const getPriceDetails = (source: string) => {
-        return prices.find(p => p.source === source) || { 
-            price_regular_adult: 0, 
-            price_regular_child: 0, 
-            price_sunset_adult: 0, 
-            price_sunset_child: 0 
-        };
+    /** 실제 결제액으로 청구하는 행(웹사이트 프라이빗·액티비티)이 있을 때만 필요한 값을 읽는다. */
+    const loadPaidAmountContext = async (rows: InvoiceReservation[]) => {
+        const paidRows = rows.filter(isPaidAmountRow);
+        const orderIds = [...new Set(paidRows.map(r => r.order_id).filter((id): id is string => !!id))];
+
+        let siblings: InvoiceReservation[] = [];
+        if (orderIds.length > 0) {
+            const { data, error } = await supabase
+                .from('reservations')
+                .select('*')
+                .in('order_id', orderIds)
+                .neq('status', '취소')
+                .neq('status', '취소요청');
+            if (error) throw new Error(error.message);
+            siblings = data || [];
+        }
+
+        if (paidRows.some(r => r.currency !== 'USD')) {
+            const { data, error } = await supabase
+                .from('tour_settings')
+                .select('tour_id, adult_price_usd, adult_price_krw')
+                .eq('tour_id', 'morning1')
+                .single();
+            if (error) throw new Error(error.message);
+            setKrwPerUsd(resolveExchangeRate(data));
+        }
+        setOrderRows(siblings);
     };
 
-    const extractChildCount = (text: string): number => {
-        if (!text) return 0;
-        const regex = /(?:아|유|소|child|c|baby)(?:동)?\s*(\d+)/i;
-        const match = text.match(regex);
-        return match ? parseInt(match[1], 10) : 0;
-    };
+    const linesOf = (r: InvoiceReservation) =>
+        buildInvoiceLines(r, prices.find(p => p.source === selectedSource), orderRows, krwPerUsd);
 
     const extractGuideName = (contact: string): string => {
         if (!contact) return '';
@@ -253,80 +274,41 @@ export default function InvoiceManager() {
             // Actually, in the CSV we can't see fills. I'll just keep the fontBold and centerAlign.
         });
 
-        const p = getPriceDetails(selectedSource);
-
         // 3. Rows
         let currentRowIndex = 8;
+        let invoiceTotal = 0;
+        // 결제금액에는 센트가 있다. 정수 금액은 기존 모양 그대로 둔다.
+        const moneyFmt = (n: number) => Number.isInteger(Math.round(n * 100) / 100) ? '$#,##0' : '$#,##0.00';
         reservations.forEach(r => {
-            // pax parsing
-            const paxSafe = r.pax || "0";
-            const paxNum = parseInt(paxSafe.replace(/[^0-9]/g, ''), 10) || 0;
-            const fullNote = `${r.note || ''} ${r.pickup_location || ''}`.toLowerCase();
-            const childNum = Math.max(0, parseInt(r.child_count || "0", 10) || extractChildCount(fullNote));
-            const adultNum = Math.max(0, paxNum - childNum);
-
-            let isSunset = false;
-            let baseTourName = '거북이 스노클링'; 
-            if(r.option?.toLowerCase().includes('sunset') || r.option?.includes('선셋') || r.option?.includes('3부')) {
-                isSunset = true;
-                baseTourName = '선셋 스노클링';
-            }
-            if(r.option?.includes('프라이빗')) {
-                baseTourName = '프라이빗 보트';
-            }
-
-            const adultPrice = isSunset ? (p.price_sunset_adult || 0) : (p.price_regular_adult || 0);
-            const childPrice = isSunset ? (p.price_sunset_child || 0) : (p.price_regular_child || 0);
-
             const guideName = extractGuideName(r.contact);
+            const lines = linesOf(r);
+            const hasChild = lines.some(l => l.kind === 'child');
 
-            // Add Adult Row (if adults exist, or if it's the only one by default)
-            if (adultNum > 0 || (adultNum === 0 && childNum === 0)) {
+            lines.forEach(line => {
                 const row = sheet.getRow(currentRowIndex);
                 row.getCell(1).value = r.tour_date;
                 row.getCell(2).value = guideName;
-                row.getCell(3).value = childNum > 0 ? `${baseTourName}(성인)` : baseTourName;
+                row.getCell(3).value = line.kind === 'child' ? `${line.tourName}(아동)`
+                    : line.kind === 'adult' && hasChild ? `${line.tourName}(성인)`
+                    : line.tourName;
                 row.getCell(4).value = r.name;
-                row.getCell(5).value = adultNum > 0 ? adultNum : 1; 
-                row.getCell(6).value = adultPrice;
-                row.getCell(7).value = { formula: `E${currentRowIndex}*F${currentRowIndex}`, result: (adultNum > 0 ? adultNum : 1) * adultPrice };
+                row.getCell(5).value = line.qty;
+                if (line.unitPrice === null) {
+                    // 실제 결제액은 인원 × 단가로 나오지 않으므로 합계만 적는다
+                    row.getCell(6).value = '결제금액';
+                    row.getCell(7).value = line.total;
+                } else {
+                    row.getCell(6).value = line.unitPrice;
+                    row.getCell(7).value = { formula: `E${currentRowIndex}*F${currentRowIndex}`, result: line.total };
+                }
 
-                row.getCell(1).alignment = centerAlign;
-                row.getCell(2).alignment = centerAlign;
-                row.getCell(3).alignment = centerAlign;
-                row.getCell(4).alignment = centerAlign;
-                row.getCell(5).alignment = centerAlign;
-                row.getCell(6).alignment = centerAlign;
-                row.getCell(7).alignment = centerAlign;
+                for (let c = 1; c <= 7; c++) row.getCell(c).alignment = centerAlign;
 
                 row.getCell(6).numFmt = '$#,##0';
-                row.getCell(7).numFmt = '$#,##0';
+                row.getCell(7).numFmt = moneyFmt(line.total);
+                invoiceTotal += line.total;
                 currentRowIndex++;
-            }
-
-            // Add Child Row (if child exist)
-            if (childNum > 0) {
-                const row = sheet.getRow(currentRowIndex);
-                row.getCell(1).value = r.tour_date;
-                row.getCell(2).value = guideName;
-                row.getCell(3).value = `${baseTourName}(아동)`;
-                row.getCell(4).value = r.name;
-                row.getCell(5).value = childNum;
-                row.getCell(6).value = childPrice; 
-                row.getCell(7).value = { formula: `E${currentRowIndex}*F${currentRowIndex}`, result: childNum * childPrice };
-
-                row.getCell(1).alignment = centerAlign;
-                row.getCell(2).alignment = centerAlign;
-                row.getCell(3).alignment = centerAlign;
-                row.getCell(4).alignment = centerAlign;
-                row.getCell(5).alignment = centerAlign;
-                row.getCell(6).alignment = centerAlign;
-                row.getCell(7).alignment = centerAlign;
-
-                row.getCell(6).numFmt = '$#,##0';
-                row.getCell(7).numFmt = '$#,##0';
-                currentRowIndex++;
-            }
+            });
         });
 
         // 4. Total Footer
@@ -338,10 +320,10 @@ export default function InvoiceManager() {
         totalLabel.alignment = { vertical: 'middle', horizontal: 'right' };
 
         const sumCell = sheet.getCell(`G${totalRowIndex}`);
-        sumCell.value = { formula: `SUM(G8:G${totalRowIndex - 1})`, result: 0 };
+        sumCell.value = { formula: `SUM(G8:G${totalRowIndex - 1})`, result: invoiceTotal };
         sumCell.font = fontBold;
         sumCell.alignment = centerAlign;
-        sumCell.numFmt = '$#,##0';
+        sumCell.numFmt = moneyFmt(invoiceTotal);
 
         // Adjust column widths
         sheet.columns.forEach((col, idx) => {
@@ -457,66 +439,35 @@ export default function InvoiceManager() {
                                         <tr><td colSpan={7} className="p-16 text-center text-gray-400 font-medium">조회된 예약이 없습니다.</td></tr>
                                     ) : (
                                         reservations.map((r, i) => {
-                                            const p = getPriceDetails(selectedSource);
-                                            const paxSafe = r.pax || "0";
-                                            const paxNum = parseInt(paxSafe.replace(/[^0-9]/g, ''), 10) || 0;
-                                            const fullNote = `${r.note || ''} ${r.pickup_location || ''}`.toLowerCase();
-                                            const childNum = Math.max(0, parseInt(r.child_count || "0", 10) || extractChildCount(fullNote));
-                                            const adultNum = Math.max(0, paxNum - childNum);
-
-                                            let isSunset = false;
-                                            let baseTourName = '거북이 스노클링';
-                                            if(r.option?.toLowerCase().includes('sunset') || r.option?.includes('선셋') || r.option?.includes('3부')) {
-                                                isSunset = true;
-                                                baseTourName = '선셋 스노클링';
-                                            }
-                                            if(r.option?.includes('프라이빗')) {
-                                                baseTourName = '프라이빗 보트';
-                                            }
-
-                                            const adultPrice = isSunset ? (p.price_sunset_adult || 0) : (p.price_regular_adult || 0);
-                                            const childPrice = isSunset ? (p.price_sunset_child || 0) : (p.price_regular_child || 0);
-                                            
                                             const guideName = extractGuideName(r.contact);
-                                            
-                                            // UI rendering
-                                            const rows = [];
-                                            
-                                            if (adultNum > 0 || (adultNum === 0 && childNum === 0)) {
-                                                const totalA = (adultNum > 0 ? adultNum : 1) * adultPrice;
-                                                rows.push(
-                                                    <tr key={`${r.id}-adult`} className="hover:bg-blue-50/50 transition">
-                                                        <td className="p-3 text-center text-gray-600 whitespace-nowrap">{r.tour_date}</td>
-                                                        <td className="p-3 text-center font-semibold text-gray-700 whitespace-nowrap">
-                                                            {guideName ? <span className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs">{guideName}</span> : <div className="mx-auto w-8 h-4 border-b border-dashed border-gray-300"></div>}
-                                                        </td>
-                                                        <td className="p-3 font-medium text-gray-700">{baseTourName} <span className="text-emerald-600 font-bold bg-emerald-50 px-1.5 rounded">(성인)</span></td>
-                                                        <td className="p-3 font-bold text-gray-900 whitespace-nowrap">{r.name}</td>
-                                                        <td className="p-3 text-center font-bold text-emerald-700 bg-emerald-50/30">{adultNum > 0 ? adultNum : 1}</td>
-                                                        <td className="p-3 text-right text-gray-500">${adultPrice.toLocaleString(undefined, {minimumFractionDigits:2})}</td>
-                                                        <td className="p-3 text-right font-bold text-blue-800 bg-blue-50/20">${totalA.toLocaleString(undefined, {minimumFractionDigits:2})}</td>
-                                                    </tr>
-                                                );
-                                            }
+                                            const usd = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 
-                                            if (childNum > 0) {
-                                                const totalC = childNum * childPrice;
-                                                rows.push(
-                                                    <tr key={`${r.id}-child`} className="hover:bg-orange-50/50 transition bg-gray-50/30">
-                                                        <td className="p-3 text-center text-gray-400 whitespace-nowrap">{r.tour_date}</td>
-                                                        <td className="p-3 text-center font-semibold text-gray-500 whitespace-nowrap">
-                                                            {guideName ? <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs opacity-80">{guideName}</span> : <div className="mx-auto w-8 h-4 border-b border-dashed border-gray-300 opacity-50"></div>}
-                                                        </td>
-                                                        <td className="p-3 font-medium text-gray-600">{baseTourName} <span className="text-orange-500 font-bold bg-orange-50 px-1.5 rounded">(아동)</span></td>
-                                                        <td className="p-3 font-medium text-gray-500 whitespace-nowrap">{r.name}</td>
-                                                        <td className="p-3 text-center font-bold text-orange-600 bg-orange-50/50">{childNum}</td>
-                                                        <td className="p-3 text-right text-gray-400">${childPrice.toLocaleString(undefined, {minimumFractionDigits:2})}</td>
-                                                        <td className="p-3 text-right font-bold text-blue-800 bg-blue-50/20">${totalC.toLocaleString(undefined, {minimumFractionDigits:2})}</td>
-                                                    </tr>
-                                                );
-                                            }
-                                            
-                                            return <React.Fragment key={r.id}>{rows}</React.Fragment>;
+                                            return (
+                                                <React.Fragment key={r.id}>
+                                                    {linesOf(r).map(line => {
+                                                        const isChild = line.kind === 'child';
+                                                        return (
+                                                            <tr key={line.kind} className={isChild ? "hover:bg-orange-50/50 transition bg-gray-50/30" : "hover:bg-blue-50/50 transition"}>
+                                                                <td className={`p-3 text-center whitespace-nowrap ${isChild ? 'text-gray-400' : 'text-gray-600'}`}>{r.tour_date}</td>
+                                                                <td className={`p-3 text-center font-semibold whitespace-nowrap ${isChild ? 'text-gray-500' : 'text-gray-700'}`}>
+                                                                    {guideName
+                                                                        ? <span className={`px-2 py-0.5 rounded text-xs ${isChild ? 'bg-gray-100 text-gray-600 opacity-80' : 'bg-blue-50 text-blue-700'}`}>{guideName}</span>
+                                                                        : <div className={`mx-auto w-8 h-4 border-b border-dashed border-gray-300 ${isChild ? 'opacity-50' : ''}`}></div>}
+                                                                </td>
+                                                                <td className={`p-3 font-medium ${isChild ? 'text-gray-600' : 'text-gray-700'}`}>
+                                                                    {line.tourName}{' '}
+                                                                    {line.kind === 'adult' && <span className="text-emerald-600 font-bold bg-emerald-50 px-1.5 rounded">(성인)</span>}
+                                                                    {isChild && <span className="text-orange-500 font-bold bg-orange-50 px-1.5 rounded">(아동)</span>}
+                                                                </td>
+                                                                <td className={`p-3 whitespace-nowrap ${isChild ? 'font-medium text-gray-500' : 'font-bold text-gray-900'}`}>{r.name}</td>
+                                                                <td className={`p-3 text-center font-bold ${isChild ? 'text-orange-600 bg-orange-50/50' : 'text-emerald-700 bg-emerald-50/30'}`}>{line.qty}</td>
+                                                                <td className={`p-3 text-right ${isChild ? 'text-gray-400' : 'text-gray-500'}`}>{line.unitPrice === null ? '결제금액' : usd(line.unitPrice)}</td>
+                                                                <td className="p-3 text-right font-bold text-blue-800 bg-blue-50/20">{usd(line.total)}</td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </React.Fragment>
+                                            );
                                         })
                                     )}
                                 </tbody>
