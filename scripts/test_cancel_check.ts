@@ -34,16 +34,15 @@ const full = planCheckResult(pending, { outcome: 'full' }, false);
 assert.equal(full.update.status, '취소요청');
 assert.equal(full.update.check_result, null);
 
-// ── 부분 취소 → DB 인원에서 뺀다, 확인필요 유지, 기타사항 "(1명 취소)"
+// ── 부분 취소 → 인원은 그대로, 확인필요 유지, 기타사항 "(1명 취소)" (하준님 결정 2026-12-30)
 const part = planCheckResult(pending, { outcome: 'partial', cancelledPax: 1, remainingPax: 1 }, true);
 assert.equal(part.update.status, CHECK_NEEDED_STATUS);
-assert.equal(part.update.pax, '2명');
+assert.equal(part.update.pax, undefined, '부분 취소는 인원을 바꾸지 않는다');
 assert.ok(String(part.update.note).endsWith('(1명 취소)'));
-assert.ok(String(part.update.check_reason).includes('파트너센터 남은 인원은 1명'), '사이트와 DB 인원 차이를 알려야 한다');
+assert.ok(String(part.update.check_reason).includes('파트너센터 남은 인원 1명'));
 assert.equal(part.alert?.urgent, true);
-// 이상한 숫자는 인원을 안 건드리고 확인 불가로
-const bad = planCheckResult(pending, { outcome: 'partial', cancelledPax: 3 }, false);
-assert.equal(bad.update.pax, undefined);
+// 이상한 숫자는 확인 불가로
+const bad = planCheckResult(pending, { outcome: 'partial', cancelledPax: 0 }, false);
 assert.equal(bad.update.check_attempts, 1);
 
 // ── 확인 불가: 3번까지 재시도, 오늘·내일 투어면 첫 실패부터 알림
@@ -68,7 +67,8 @@ assert.equal(readCheckResult({ outcome: 'partial', cancelledPax: '1' })?.cancell
 // ── 사람이 직접 처리
 const manual = planManualPartial(pending, 1);
 assert.equal(manual?.status, '예약확정');
-assert.equal(manual?.pax, '2명');
+assert.equal(manual?.pax, undefined, '직접 부분 취소도 인원은 그대로');
+assert.ok(String(manual?.note).endsWith('(1명 취소)'));
 assert.equal(planManualPartial(pending, 3), null, '전원 취소는 부분 취소 버튼으로 하지 않는다');
 assert.equal(planManualRestore({ ...pending, status_before_check: null }).status, '예약확정');
 

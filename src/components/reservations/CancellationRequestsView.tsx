@@ -124,7 +124,7 @@ export default function CancellationRequestsView() {
         }
     };
 
-    /** 확인필요 건: 일부만 취소. 인원을 줄이고 원래 상태로 돌린다. 기타사항에 "(n명 취소)". */
+    /** 확인필요 건: 일부만 취소. 인원은 그대로, 기타사항에 "(n명 취소)" 를 남기고 원래 상태로 돌린다. */
     const handleManualPartial = async () => {
         if (!selectedReservation) return;
         const target = selectedReservation;
@@ -144,7 +144,7 @@ export default function CancellationRequestsView() {
             setRequests(prev => prev.filter(r => r.id !== target.id));
             setIsModalOpen(false);
             window.dispatchEvent(new Event("reservation_status_changed"));
-            alert(`${n}명 취소로 처리했습니다. 인원 ${target.pax} → ${update.pax}, 상태 ${update.status}. 환불은 수기로 진행해주세요.`);
+            alert(`${n}명 취소로 기록했습니다. 인원(${target.pax})은 그대로이고 상태는 ${update.status} 입니다. 인원을 줄여야 하면 예약 표에서 고쳐 주세요. 환불은 수기로 진행해주세요.`);
         } catch (error) {
             alert(error instanceof Error ? `처리 실패: ${error.message}` : "처리 중 오류가 발생했습니다.");
         } finally {

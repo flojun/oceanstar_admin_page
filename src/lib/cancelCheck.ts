@@ -10,7 +10,8 @@
  *
  * 결과별 처리 (하준님 결정, 2026-12-30)
  *   full          → '취소요청' (이때만 명단에서 빠진다. 마감은 사람이 취소요청 화면에서)
- *   partial       → 인원을 남은 인원으로 줄이고 상태는 '확인필요' 그대로, 기타사항에 "(n명 취소)"
+ *   partial       → **인원은 바꾸지 않는다.** 상태는 '확인필요' 그대로, 기타사항에 "(n명 취소)"
+ *                   (모객부족 보상처럼 인원은 그대로 가고 한 명분만 환불하는 경우가 있다. 하준님 결정 2026-12-30)
  *   unverifiable  → '확인필요' 그대로, 사유와 시도 횟수만 갱신. 3번째 실패나 오늘·내일 투어면 긴급 알림
  *   not_cancelled → 파트너센터에서 취소된 예약번호가 하나도 없음. 원래 상태로 되돌린다.
  *
@@ -29,7 +30,7 @@ export type CancelCheckOutcome = 'full' | 'partial' | 'unverifiable' | 'not_canc
 /** Claude 가 `reservations.check_result` 에 적는 값 */
 export interface CancelCheckResult {
     outcome: CancelCheckOutcome;
-    /** 파트너센터에서 예약확정으로 남아 있는 인원(qty 합). DB 와 다를 때 알리는 데만 쓴다 */
+    /** 파트너센터에서 예약확정으로 남아 있는 인원(qty 합). 알림·사유에 적기만 한다 */
     remainingPax?: number;
     /** 이번에 취소된 인원. partial 일 때 필수 */
     cancelledPax?: number;
@@ -128,28 +129,23 @@ export function planCheckResult(row: CheckRow, result: CancelCheckResult, isUrge
 
         case 'partial': {
             const cancelled = Number(result.cancelledPax);
-            const current = num(row.pax);
-            const next = current - cancelled;
-            // DB 인원에서 취소 인원만 뺀다. 파트너센터 남은 인원으로 덮어쓰지 않는 이유:
-            // 무료 동반(고프로 무료 등)처럼 DB 인원이 사이트 수량보다 많은 팀이 있다(이수빈 3명 / 사이트 2명).
-            // 숫자가 이상하면 인원을 건드리지 않고 확인 불가로 돌린다. 틀린 인원으로 출항하면 안 된다.
-            if (!Number.isInteger(cancelled) || cancelled < 1 || next < 1) {
-                return planCheckResult(row, { outcome: 'unverifiable', reason: `부분취소 인원이 이상함(DB ${row.pax || '?'}, 취소 ${result.cancelledPax ?? '?'})` }, isUrgentDate);
+            // 인원(pax)은 건드리지 않는다. 한 명분 환불만 하고 인원은 그대로 가는 경우가 있어서
+            // 사람이 보고 정한다. 숫자가 이상하면 확인 불가로 돌린다.
+            if (!Number.isInteger(cancelled) || cancelled < 1) {
+                return planCheckResult(row, { outcome: 'unverifiable', reason: `부분취소 인원이 이상함(취소 ${result.cancelledPax ?? '?'})` }, isUrgentDate);
             }
             const remaining = Number(result.remainingPax);
-            const siteDiffers = Number.isInteger(remaining) && remaining !== next
-                ? ` 파트너센터 남은 인원은 ${remaining}명이라 DB와 다릅니다.` : '';
+            const site = Number.isInteger(remaining) ? ` 파트너센터 남은 인원 ${remaining}명.` : '';
             return {
                 update: {
                     ...clearResult,
                     status: CHECK_NEEDED_STATUS,
-                    pax: `${next}명`,
-                    check_reason: `${MRT_CANCEL_REASON} – 부분취소 확인됨(${cancelled}명), 인원 ${current}→${next}명 조정.${siteDiffers} 확인 후 '확인 완료'를 눌러 주세요`,
+                    check_reason: `${MRT_CANCEL_REASON} – 부분취소 확인됨(${cancelled}명). DB 인원 ${row.pax || '?'}은 그대로 두었어요.${site} 인원 확인 후 '확인 완료'를 눌러 주세요`,
                     note: withStamp(row.note, `(${cancelled}명 취소)`),
                 },
                 alert: {
                     title: `✂️ [확인필요] 마이리얼트립 부분취소 ${cancelled}명`,
-                    detail: `인원 ${current} → ${next}명으로 줄였습니다. 상태는 확인필요로 두었어요.${siteDiffers}`,
+                    detail: `DB 인원 ${row.pax || '?'}은 그대로 두었습니다.${site} 상태는 확인필요예요.`,
                     urgent: isUrgentDate,
                 },
             };
@@ -216,13 +212,16 @@ export function readCheckResult(raw: unknown): CancelCheckResult | null {
     };
 }
 
-/** 사람이 확인필요 화면에서 '부분 취소' 를 직접 누를 때. */
+/**
+ * 사람이 확인필요 화면에서 '부분 취소' 를 직접 누를 때.
+ * 자동 반영과 같은 규칙: 인원은 그대로, 기타사항에 "(n명 취소)" 를 남기고 원래 상태로 돌린다.
+ * 인원을 줄여야 하면 예약 표에서 직접 고친다.
+ */
 export function planManualPartial(row: CheckRow, cancelled: number): Record<string, unknown> | null {
     const current = num(row.pax);
-    if (!Number.isInteger(cancelled) || cancelled < 1 || cancelled >= current) return null;
+    if (!Number.isInteger(cancelled) || cancelled < 1 || (current > 0 && cancelled >= current)) return null;
     return {
         status: restoreStatus(row.status_before_check),
-        pax: `${current - cancelled}명`,
         status_before_check: null,
         check_reason: null,
         check_result: null,
