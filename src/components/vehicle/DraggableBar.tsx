@@ -43,6 +43,7 @@ export function DraggableBar({ reservation, index }: DraggableBarProps) {
             </div>
             {reservation.status !== '예약확정' && (
                 <span
+                    title={reservation.check_reason || undefined}
                     className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-bold ${
                         reservation.status === '안내필요'
                             ? 'bg-purple-100 text-purple-700'
@@ -50,6 +51,8 @@ export function DraggableBar({ reservation, index }: DraggableBarProps) {
                                 ? 'bg-rose-100 text-rose-700'
                                 : reservation.status === '변경요청'
                                     ? 'bg-blue-100 text-blue-700'
+                                    : reservation.status === '확인필요'
+                                        ? 'bg-amber-200 text-amber-800'
                                     : 'bg-yellow-100 text-yellow-700'
                     }`}
                 >

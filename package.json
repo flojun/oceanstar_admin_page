@@ -10,7 +10,7 @@
     "qa:audit": "node scripts/qa/audit-ui.mjs",
     "qa:audit:compare": "node scripts/qa/audit-ui.mjs --compare",
     "qa:lint:compare": "node scripts/qa/lint-diff.mjs",
-    "qa:parsers": "node --no-warnings scripts/test_ota_parser.ts && node --no-warnings scripts/test_mrt_parser.ts && node --no-warnings scripts/test_reschedule_note.ts && node --no-warnings scripts/test_imap_accounts.ts && node --no-warnings scripts/check_dashboard_stats.ts && node --no-warnings scripts/check_invoice.ts",
+    "qa:parsers": "node --no-warnings scripts/test_ota_parser.ts && node --no-warnings scripts/test_mrt_parser.ts && node --no-warnings scripts/test_cancel_check.ts && node --no-warnings scripts/test_reschedule_note.ts && node --no-warnings scripts/test_imap_accounts.ts && node --no-warnings scripts/check_dashboard_stats.ts && node --no-warnings scripts/check_invoice.ts",
     "qa:static": "tsc --noEmit && npm run qa:lint:compare && npm run qa:audit:compare && npm run qa:parsers",
     "qa:e2e": "npm run qa:audit && playwright test --grep-invert 전수",
     "qa:e2e:sweep": "npm run qa:audit && playwright test --grep 전수",

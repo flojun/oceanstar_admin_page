@@ -122,7 +122,8 @@ function AllReservationsContent() {
                 supabase.from('reservations').select('*', { count: 'exact', head: true }).in('status', statuses);
             // 정원초과도 손님에게 연락해야 하는 건이라 안내필요 탭에 같이 센다.
             const [guidance, cancellation, reschedule] = await Promise.all([
-                head('안내필요', '정원초과'), head('취소요청'), head('변경요청'),
+                // 확인필요(취소 메일이 왔지만 전체 취소인지 모르는 건)도 취소 탭에서 처리한다.
+                head('안내필요', '정원초과'), head('취소요청', '확인필요'), head('변경요청'),
             ]);
             setTabCounts({
                 guidance: guidance.count || 0,
@@ -1541,6 +1542,7 @@ function AllReservationsContent() {
                 else if (status === "예약대기") className = "text-yellow-600 font-bold";
                 else if (status === "안내필요") className = "text-purple-600 font-bold";
                 else if (status === "정원초과") className = "text-rose-700 font-bold";
+                else if (status === "확인필요") className = "text-amber-600 font-bold";
                 else if (status === "취소요청") className = "text-orange-600 font-bold";
                 else if (status === "변경요청") className = "text-blue-600 font-bold";
                 else if (status === "취소") className = "text-red-600 font-bold line-through";

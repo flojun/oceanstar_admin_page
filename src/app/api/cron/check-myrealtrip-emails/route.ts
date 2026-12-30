@@ -4,6 +4,7 @@ import { parseMyRealTripEmail } from '@/lib/myrealTripEmailParser';
 import { isUrgentTourDate } from '@/lib/reservationUrgency';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { getHawaiiDateStr , getReceiptDateStr } from '@/lib/timeUtils';
+import { planMailReceived, planCheckResult, readCheckResult, CHECK_NEEDED_STATUS, MRT_CANCEL_REASON, type CheckRow } from '@/lib/cancelCheck';
 import { getDynamicReceiptDateStr } from '@/lib/serverTimeUtils';
 import { imapAccounts, openAllMail } from '@/lib/imapAccounts';
 import { ImapFlow } from 'imapflow';
@@ -15,8 +16,10 @@ import { simpleParser } from 'mailparser';
  *   (읽음 여부로 거르면 사람이 Gmail 에서 먼저 열어본 메일을 영원히 놓친다)
  * - [확정대기] → reservations INSERT (예약대기)
  * - [확정완료] → reservations UPDATE (예약확정)
- * - [예약취소] / 예약 취소 요청 접수 → reservations UPDATE (취소요청) + **항상 Discord 알림**
- *   ('취소' 로 바로 닫지 않는다. 취소요청 화면에서 눈으로 확인하고 마감한다)
+ * - [예약취소] / 예약 취소 요청 접수 → reservations UPDATE (**확인필요**) + **항상 Discord 알림**
+ *   마리트 취소 메일에는 인원이 없어서 한 명분 취소도 전체 취소와 똑같이 온다(2026-12-30 이수빈 건).
+ *   그래서 바로 취소요청(명단에서 빠짐)으로 보내지 않고 확인필요(명단에 남음)로 둔 뒤,
+ *   Claude 가 파트너센터에서 확인해 check_result 에 적으면 다음 실행 때 반영한다 (src/lib/cancelCheck.ts).
  * - 당일/전날 투어이면 Discord 긴급 알림 발송
  */
 /**
@@ -94,6 +97,55 @@ async function mergeIntoExisting(
 
     console.log(`[MRT Cron] 기존 행에 합침: ${orderNumber} → ${name} ${tourDate}`);
     return true;
+}
+
+/**
+ * 확인필요 행 중 Claude 가 check_result 를 적어 둔 것을 반영한다 (규칙은 src/lib/cancelCheck.ts).
+ * 반영하면서 check_result 를 비우므로 같은 결과가 두 번 적용되지 않는다.
+ */
+async function applyCancelCheckResults(): Promise<number> {
+    const { data: rows, error } = await supabaseServer
+        .from('reservations')
+        .select('id, name, order_id, status, pax, note, option, tour_date, check_attempts, status_before_check, check_result')
+        .eq('status', CHECK_NEEDED_STATUS)
+        .like('check_reason', `${MRT_CANCEL_REASON}%`)
+        .not('check_result', 'is', null);
+    if (error) throw error;
+
+    let applied = 0;
+    for (const row of rows || []) {
+        const result = readCheckResult(row.check_result);
+        if (!result) continue;
+        const plan = planCheckResult(row, result, isUrgentTourDate(row.tour_date));
+
+        // 반영하는 사이에 사람이 먼저 처리했으면(상태가 바뀌었으면) 덮어쓰지 않는다.
+        const { data: updated, error: updateError } = await supabaseServer
+            .from('reservations')
+            .update(plan.update)
+            .eq('id', row.id)
+            .eq('status', CHECK_NEEDED_STATUS)
+            .select('id');
+        if (updateError) {
+            console.error('[MRT Cron] 확인 결과 UPDATE 실패:', updateError);
+            continue;
+        }
+        if (!updated || updated.length === 0) continue;
+        applied++;
+
+        if (plan.alert) {
+            await sendDiscordUrgentAlert({
+                title: plan.alert.title,
+                customerName: row.name || '',
+                tourDate: row.tour_date || '',
+                option: row.option || '',
+                pax: String(plan.update.pax ?? row.pax ?? ''),
+                source: '마이리얼트립',
+                orderNumber: row.order_id || undefined,
+                detail: plan.alert.detail,
+            });
+        }
+    }
+    return applied;
 }
 
 export async function GET(request: Request) {
@@ -295,10 +347,10 @@ export async function GET(request: Request) {
                         } else if (parsed.type === 'cancelled' || parsed.type === 'cancel_request') {
 
                             const r = parsed.reservation;
-                            const cols = 'id, status, note, name, tour_date';
+                            const cols = 'id, status, note, name, tour_date, pax, check_attempts, status_before_check';
 
                             // 1순위 예약번호. '취소 요청 접수' 메일에는 예약번호가 없어서 이름+여행일로 찾는다.
-                            let candidates: Array<{ id: string; status: string; note: string | null }> = [];
+                            let candidates: Array<CheckRow & { id: string }> = [];
                             if (r.orderNumber) {
                                 const { data } = await supabaseServer
                                     .from('reservations').select(cols).eq('order_id', r.orderNumber);
@@ -316,47 +368,14 @@ export async function GET(request: Request) {
 
                             // 다른 행에 "[동일 예약 합침: 번호]" 로 붙여 둔 예약번호의 취소.
                             // 그 행의 order_id 는 다른 번호라 위 두 검색으로는 못 찾는다(2026-11 강도희 건).
-                            // 같은 팀 일부만 빠진 것이라 행 전체를 취소요청으로 보내면 안 된다.
-                            // (취소요청 화면의 처리 버튼은 행을 통째로 '취소' 로 마감한다.)
-                            // 부분취소처럼 '안내필요' 로 올리고 인원은 사람이 맞춘다.
+                            // 같은 팀 일부만 빠졌을 가능성이 크다. 그 행을 대상으로 아래처럼 확인필요로 보낸다.
                             if (candidates.length === 0 && r.orderNumber) {
-                                const { data: mergedRows } = await supabaseServer
-                                    .from('reservations').select('id, status, note, pax, option')
+                                const { data } = await supabaseServer
+                                    .from('reservations').select(cols)
                                     .eq('source', 'M')
                                     .like('note', `%동일 예약 합침: ${r.orderNumber}%`)
                                     .not('status', 'in', '("취소","취소요청")');
-                                if (mergedRows && mergedRows.length === 1) {
-                                    const merged = mergedRows[0];
-                                    const label = parsed.type === 'cancel_request' ? '취소요청 접수' : '예약취소';
-                                    const stamp = `[합친 예약번호 ${r.orderNumber} ${label} 수신: ${getHawaiiDateStr()} — 인원 확인 필요]`;
-                                    const { error: mergedError } = await supabaseServer
-                                        .from('reservations')
-                                        .update({
-                                            status: '안내필요',
-                                            is_admin_checked: false,
-                                            note: `${merged.note || ''} ${stamp}`.trim(),
-                                        })
-                                        .eq('id', merged.id);
-                                    if (mergedError) {
-                                        console.error('[MRT Cron] 합친 예약 취소 UPDATE 실패:', mergedError);
-                                        errors++;
-                                        continue; // SEEN 안 붙임 → 다음 실행에서 재시도
-                                    }
-                                    cancelProcessed++;
-                                    const sent = await sendDiscordUrgentAlert({
-                                        title: `✂️ [일부 취소] 마이리얼트립 ${label} — 합친 예약번호`,
-                                        customerName: r.travelerName,
-                                        tourDate: r.tourDate,
-                                        option: merged.option || r.optionName,
-                                        pax: merged.pax || undefined,
-                                        source: '마이리얼트립',
-                                        orderNumber: r.orderNumber,
-                                        detail: `다른 예약 행에 합쳐 둔 번호가 취소됐습니다. ${merged.status} → 안내필요 (현재 인원 ${merged.pax || '미입력'}). 남은 인원을 맞춰 주세요.`,
-                                    });
-                                    if (sent) slackAlertsSent++;
-                                    await client.messageFlagsAdd(msg.uid, [PROCESSED, '\\Seen'], { uid: true });
-                                    continue;
-                                }
+                                candidates = data || [];
                             }
 
                             // 0건이면 만들지 않고, 2건 이상이면 어느 쪽인지 알 수 없으니 손대지 않는다.
@@ -378,23 +397,17 @@ export async function GET(request: Request) {
                             }
 
                             const target = candidates[0];
-                            // 이미 마감했거나 접수된 건은 다시 흔들지 않는다.
-                            if (target.status === '취소' || target.status === '취소요청') {
+                            const label = parsed.type === 'cancel_request' ? '취소요청 접수' : '예약취소';
+                            const plan = planMailReceived(target, label, r.orderNumber || '예약번호 없음', getHawaiiDateStr());
+                            // null = 이미 마감(취소·취소요청)했거나 같은 메일을 이미 받은 확인필요 건. 다시 흔들지 않는다.
+                            if (!plan) {
                                 await client.messageFlagsAdd(msg.uid, [PROCESSED, '\\Seen'], { uid: true });
                                 continue;
                             }
 
-                            const label = parsed.type === 'cancel_request' ? '취소요청 접수' : '예약취소';
-                            const stamp = `[마이리얼트립 ${label} 수신: ${getHawaiiDateStr()}${r.orderNumber ? ` / ${r.orderNumber}` : ''}]`;
-
                             const { error: cancelError } = await supabaseServer
                                 .from('reservations')
-                                .update({
-                                    status: '취소요청',
-                                    cancel_requested_at: new Date().toISOString(),
-                                    is_admin_checked: false,
-                                    note: `${target.note || ''} ${stamp}`.trim(),
-                                })
+                                .update(plan.update)
                                 .eq('id', target.id);
 
                             if (cancelError) {
@@ -404,16 +417,21 @@ export async function GET(request: Request) {
                             }
 
                             cancelProcessed++;
+                            if (!plan.alert) {
+                                await client.messageFlagsAdd(msg.uid, [PROCESSED, '\\Seen'], { uid: true });
+                                continue;
+                            }
 
                             // 투어일과 무관하게 항상 알린다. 놓치면 빈 자리로 출항한다.
                             const sent = await sendDiscordUrgentAlert({
-                                title: `❌ [취소요청] 마이리얼트립 ${label}`,
+                                title: plan.alert.title,
                                 customerName: r.travelerName,
                                 tourDate: r.tourDate,
                                 option: r.optionName,
+                                pax: target.pax || undefined,
                                 source: '마이리얼트립',
                                 orderNumber: r.orderNumber || undefined,
-                                detail: `${target.status} → 취소요청 (${label})`,
+                                detail: plan.alert.detail,
                             });
                             if (sent) slackAlertsSent++;
                             else console.error(`[MRT Cron] ⚠️ Discord 알림 실패 — 취소 ${r.travelerName} ${r.tourDate}`);
@@ -437,8 +455,16 @@ export async function GET(request: Request) {
             }
         }
 
+        // Claude 가 파트너센터에서 확인해 적어 둔 결과를 반영한다. 메일 수집이 실패해도 돈다.
+        const checksApplied = await applyCancelCheckResults().catch((e) => {
+            console.error('[MRT Cron] 확인 결과 반영 실패:', e);
+            errors++;
+            return 0;
+        });
+
         return NextResponse.json({
             success: true,
+            checksApplied,
             pendingProcessed,
             confirmedProcessed,
             cancelProcessed,

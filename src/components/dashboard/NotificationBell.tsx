@@ -12,7 +12,7 @@ import { usePushNotification } from "@/hooks/usePushNotification";
 import { cn } from "@/lib/utils";
 import { isUrgentTourDate } from "@/lib/reservationUrgency";
 
-const ALERT_STATUSES = ["예약대기", "안내필요", "변경요청", "취소요청"];
+const ALERT_STATUSES = ["예약대기", "안내필요", "변경요청", "취소요청", "확인필요"];
 
 interface LiveEvent {
     id: string;
@@ -74,7 +74,7 @@ export default function NotificationBell({ isCollapsed = false }: { isCollapsed?
         const [newRes, rescheduleRes, cancelRes] = await Promise.all([
             supabase.from("reservations").select("*", { count: "exact", head: true }).eq("is_admin_checked", false),
             supabase.from("reservations").select("*", { count: "exact", head: true }).eq("status", "변경요청"),
-            supabase.from("reservations").select("*", { count: "exact", head: true }).eq("status", "취소요청"),
+            supabase.from("reservations").select("*", { count: "exact", head: true }).in("status", ["취소요청", "확인필요"]),
         ]);
         const counts = {
             new: newRes.count || 0,

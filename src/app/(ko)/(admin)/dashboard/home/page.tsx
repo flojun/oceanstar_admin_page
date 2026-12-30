@@ -41,11 +41,11 @@ export default function HomePage() {
 
             if (waitingError) throw waitingError;
 
-            // Fetch '취소요청' count
+            // Fetch '취소요청' + '확인필요' count (둘 다 취소 탭에서 처리한다)
             const { count: cancellation, error: cancelError } = await supabase
                 .from('reservations')
                 .select('*', { count: 'exact', head: true })
-                .eq('status', '취소요청');
+                .in('status', ['취소요청', '확인필요']);
 
             if (cancelError) throw cancelError;
 

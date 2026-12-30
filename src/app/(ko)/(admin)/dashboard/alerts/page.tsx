@@ -28,7 +28,7 @@ export default function AlertsPage() {
             const [newRes, rescheduleRes, cancelRes] = await Promise.all([
                 supabase.from("reservations").select("*", { count: "exact", head: true }).eq("is_admin_checked", false),
                 supabase.from("reservations").select("*", { count: "exact", head: true }).eq("status", "변경요청"),
-                supabase.from("reservations").select("*", { count: "exact", head: true }).eq("status", "취소요청"),
+                supabase.from("reservations").select("*", { count: "exact", head: true }).in("status", ["취소요청", "확인필요"]),
             ]);
             setCounts({
                 new: newRes.count || 0,

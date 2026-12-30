@@ -22,7 +22,7 @@ interface UseReservationRealtimeOptions {
 }
 
 // '예약대기' 는 넣지 않는다. 새로 들어올 때(INSERT)는 새 예약 알림이 울리고, 그 뒤 수정은 관리자가 정리하는 것뿐이다.
-const STATUS_CHANGE_ALERTS = ["변경요청", "취소요청"];
+const STATUS_CHANGE_ALERTS = ["변경요청", "취소요청", "확인필요"];
 
 export function useReservationRealtime({ onEvent, onCountRefresh }: UseReservationRealtimeOptions) {
     const onEventRef = useRef(onEvent);

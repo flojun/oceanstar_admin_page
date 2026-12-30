@@ -7,6 +7,7 @@ import { formatDateDisplay } from "@/lib/timeUtils";
 import { Check, X, AlertTriangle, Loader2 } from "lucide-react";
 import { cancelTiming } from "@/lib/cancelTiming";
 import { useRouter } from "next/navigation";
+import { CHECK_NEEDED_STATUS, planManualPartial, planManualRestore } from "@/lib/cancelCheck";
 
 export default function CancellationRequestsView() {
     const router = useRouter();
@@ -19,6 +20,8 @@ export default function CancellationRequestsView() {
     const [refundAmount, setRefundAmount] = useState<string>("");
     const [refundReason, setRefundReason] = useState<string>("");
     const [isModalOpen, setIsModalOpen] = useState(false);
+    // 확인필요 건에서 직접 부분 취소할 인원
+    const [partialCount, setPartialCount] = useState<string>("1");
     const requestIdRef = useRef<string>("");
 
     const fetchRequests = async () => {
@@ -26,7 +29,8 @@ export default function CancellationRequestsView() {
         const { data, error } = await supabase
             .from("reservations")
             .select("*")
-            .eq("status", "취소요청")
+            // 확인필요: 취소 메일은 왔지만 전체 취소인지 아직 모르는 건. 여기서 같이 처리한다.
+            .in("status", ["취소요청", CHECK_NEEDED_STATUS])
             .order("created_at", { ascending: false })
             .limit(100);
 
@@ -57,6 +61,7 @@ export default function CancellationRequestsView() {
 
         setRefundAmount(defaultAmount);
         setRefundReason("고객 요청으로 인한 취소");
+        setPartialCount("1");
         setIsModalOpen(true);
     };
 
@@ -99,7 +104,7 @@ export default function CancellationRequestsView() {
 
                 const { error } = await supabase
                     .from("reservations")
-                    .update({ status: "취소", note: newNote })
+                    .update({ status: "취소", note: newNote, check_reason: null, status_before_check: null, check_result: null })
                     .eq("id", target.id);
                 if (error) throw error;
 
@@ -113,6 +118,58 @@ export default function CancellationRequestsView() {
             console.error("Error processing cancellation:", error);
             alert(error instanceof Error ? `처리 실패: ${error.message}` : "처리 중 오류가 발생했습니다.");
             setRequests(originalRequests);
+        } finally {
+            setProcessingId(null);
+            setSelectedReservation(null);
+        }
+    };
+
+    /** 확인필요 건: 일부만 취소. 인원을 줄이고 원래 상태로 돌린다. 기타사항에 "(n명 취소)". */
+    const handleManualPartial = async () => {
+        if (!selectedReservation) return;
+        const target = selectedReservation;
+        const n = Number(partialCount);
+        const update = planManualPartial({
+            status: target.status, pax: target.pax ?? null, note: target.note ?? null, tour_date: target.tour_date ?? null,
+            check_attempts: target.check_attempts ?? 0, status_before_check: target.status_before_check ?? null,
+        }, n);
+        if (!update) {
+            alert(`취소 인원은 1명 이상, 현재 인원(${target.pax})보다 적어야 합니다. 전원 취소면 '전체 취소'로 처리해 주세요.`);
+            return;
+        }
+        setProcessingId(target.id);
+        try {
+            const { error } = await supabase.from("reservations").update(update).eq("id", target.id);
+            if (error) throw error;
+            setRequests(prev => prev.filter(r => r.id !== target.id));
+            setIsModalOpen(false);
+            window.dispatchEvent(new Event("reservation_status_changed"));
+            alert(`${n}명 취소로 처리했습니다. 인원 ${target.pax} → ${update.pax}, 상태 ${update.status}. 환불은 수기로 진행해주세요.`);
+        } catch (error) {
+            alert(error instanceof Error ? `처리 실패: ${error.message}` : "처리 중 오류가 발생했습니다.");
+        } finally {
+            setProcessingId(null);
+            setSelectedReservation(null);
+        }
+    };
+
+    /** 확인필요 건: 인원·상태가 맞다고 확인됨(부분취소 자동 조정 확인, 또는 취소 아님). 원래 상태로. */
+    const handleManualRestore = async () => {
+        if (!selectedReservation) return;
+        const target = selectedReservation;
+        const update = planManualRestore({
+            status: target.status, pax: target.pax ?? null, note: target.note ?? null, tour_date: target.tour_date ?? null,
+            check_attempts: target.check_attempts ?? 0, status_before_check: target.status_before_check ?? null,
+        });
+        setProcessingId(target.id);
+        try {
+            const { error } = await supabase.from("reservations").update(update).eq("id", target.id);
+            if (error) throw error;
+            setRequests(prev => prev.filter(r => r.id !== target.id));
+            setIsModalOpen(false);
+            window.dispatchEvent(new Event("reservation_status_changed"));
+        } catch (error) {
+            alert(error instanceof Error ? `처리 실패: ${error.message}` : "처리 중 오류가 발생했습니다.");
         } finally {
             setProcessingId(null);
             setSelectedReservation(null);
@@ -134,7 +191,7 @@ export default function CancellationRequestsView() {
 
     return (
         <div className="space-y-4 p-4 bg-gray-50/50 rounded-lg">
-            <h2 className="text-lg font-bold text-gray-700 mb-4">취소 요청 목록 ({requests.length}건)</h2>
+            <h2 className="text-lg font-bold text-gray-700 mb-4">취소 요청 · 확인필요 목록 ({requests.length}건)</h2>
             <div className="grid gap-4">
                 {requests.map((request) => (
                     <div 
@@ -153,13 +210,17 @@ export default function CancellationRequestsView() {
                             </button>
                             <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                 <span className="font-bold text-gray-900">{request.name}</span>
-                                <span className="text-[11px] px-1.5 py-0.5 rounded font-medium bg-orange-50 text-orange-600">취소요청</span>
+                                <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${request.status === CHECK_NEEDED_STATUS ? "bg-amber-100 text-amber-800" : "bg-orange-50 text-orange-600"}`}>{request.status}</span>
                                 <span className="text-[11px] text-gray-400">{request.source}</span>
                                 <span className="text-xs text-gray-500">{formatDateDisplay(request.tour_date)}</span>
                                 <span className="text-xs text-gray-500">{request.pax}</span>
                                 <span className="text-xs text-gray-400 truncate max-w-[120px]" title={request.contact}>{request.contact}</span>
                             </div>
                         </div>
+
+                        {request.status === CHECK_NEEDED_STATUS && request.check_reason && (
+                            <p className="ml-6 pl-2 text-xs text-amber-800 bg-amber-50 rounded px-2 py-1">🔎 {request.check_reason}</p>
+                        )}
 
                         {/* Bottom Row */}
                         <div className="flex flex-row items-center justify-between ml-6 pl-2 border-l-2 border-gray-100 mt-1 gap-2">
@@ -225,6 +286,37 @@ export default function CancellationRequestsView() {
                                 )}
                             </div>
 
+                            {selectedReservation.status === CHECK_NEEDED_STATUS && (
+                                <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-3 space-y-2">
+                                    <p className="font-bold">확인필요 — 전체 취소인지 아직 모르는 예약이에요. 명단에는 남아 있어요.</p>
+                                    {selectedReservation.check_reason && <p>{selectedReservation.check_reason}</p>}
+                                    <div className="flex items-center gap-2 pt-1">
+                                        <span>일부만 취소:</span>
+                                        <input
+                                            type="number" min="1" step="1" value={partialCount}
+                                            onChange={(e) => setPartialCount(e.target.value)}
+                                            className="w-16 px-2 py-1 border border-amber-300 rounded"
+                                        />
+                                        <span>명</span>
+                                        <button
+                                            onClick={handleManualPartial}
+                                            disabled={processingId === selectedReservation.id}
+                                            className="ml-auto px-3 py-1 bg-amber-600 text-white font-bold rounded hover:bg-amber-700 disabled:opacity-50"
+                                        >
+                                            부분 취소
+                                        </button>
+                                    </div>
+                                    <button
+                                        onClick={handleManualRestore}
+                                        disabled={processingId === selectedReservation.id}
+                                        className="w-full px-3 py-1.5 bg-white border border-amber-300 text-amber-800 font-bold rounded hover:bg-amber-100 disabled:opacity-50"
+                                    >
+                                        확인 완료 · 원래 상태로 ({selectedReservation.status_before_check || "예약확정"})
+                                    </button>
+                                    <p className="text-amber-700">전원 취소면 아래 환불 칸을 채우고 &lsquo;전체 취소&rsquo;를 눌러 주세요.</p>
+                                </div>
+                            )}
+
                             {selectedReservation.payment_intent_id && !selectedReservation.captured_at && (
                                 <p className="text-xs text-green-800 bg-green-50 border border-green-200 rounded p-3 leading-relaxed">
                                     이 예약은 아직 결제가 확정되지 않았습니다(승인 상태).
@@ -285,7 +377,8 @@ export default function CancellationRequestsView() {
                                     : <Check className="w-4 h-4" />}
                                 {selectedReservation.payment_intent_id && !selectedReservation.captured_at
                                     ? "결제 취소 (수수료 없음)"
-                                    : selectedReservation.payment_intent_id ? "환불 실행" : "처리 완료"}
+                                    : selectedReservation.payment_intent_id ? "환불 실행"
+                                        : selectedReservation.status === CHECK_NEEDED_STATUS ? "전체 취소" : "처리 완료"}
                             </button>
                         </div>
                     </div>
