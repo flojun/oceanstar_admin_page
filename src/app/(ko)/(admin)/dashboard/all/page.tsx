@@ -103,11 +103,12 @@ import CancellationRequestsView from "@/components/reservations/CancellationRequ
 import BulkRefundSheet from "@/components/reservations/BulkRefundSheet";
 import RescheduleRequestsView from "@/components/reservations/RescheduleRequestsView";
 import GuidanceNeededView from "@/components/reservations/GuidanceNeededView";
+import NeedsCheckView from "@/components/reservations/NeedsCheckView";
 import { useSearchParams } from "next/navigation";
 
 import { Suspense } from "react";
 
-type TabKey = 'input' | 'guidance' | 'cancellation' | 'reschedule';
+type TabKey = 'input' | 'guidance' | 'check' | 'cancellation' | 'reschedule';
 
 function AllReservationsContent() {
     const searchParams = useSearchParams();
@@ -115,17 +116,18 @@ function AllReservationsContent() {
     const [activeTab, setActiveTab] = useState<TabKey>(initialView);
 
     // 탭에 쌓인 건수. 대시보드 어디서 상태를 바꿔도 reservation_status_changed 로 다시 센다.
-    const [tabCounts, setTabCounts] = useState({ guidance: 0, cancellation: 0, reschedule: 0 });
+    const [tabCounts, setTabCounts] = useState({ guidance: 0, check: 0, cancellation: 0, reschedule: 0 });
     useEffect(() => {
         const fetchTabCounts = async () => {
             const head = (...statuses: string[]) =>
                 supabase.from('reservations').select('*', { count: 'exact', head: true }).in('status', statuses);
             // 정원초과도 손님에게 연락해야 하는 건이라 안내필요 탭에 같이 센다.
-            const [guidance, cancellation, reschedule] = await Promise.all([
-                head('안내필요', '정원초과'), head('취소요청'), head('변경요청'),
+            const [guidance, check, cancellation, reschedule] = await Promise.all([
+                head('안내필요', '정원초과'), head('확인필요'), head('취소요청'), head('변경요청'),
             ]);
             setTabCounts({
                 guidance: guidance.count || 0,
+                check: check.count || 0,
                 cancellation: cancellation.count || 0,
                 reschedule: reschedule.count || 0,
             });
@@ -147,6 +149,8 @@ function AllReservationsContent() {
             setActiveTab('reschedule');
         } else if (view === 'guidance') {
             setActiveTab('guidance');
+        } else if (view === 'check') {
+            setActiveTab('check');
         }
     }, [searchParams]);
 
@@ -1541,6 +1545,7 @@ function AllReservationsContent() {
                 else if (status === "예약대기") className = "text-yellow-600 font-bold";
                 else if (status === "안내필요") className = "text-purple-600 font-bold";
                 else if (status === "정원초과") className = "text-rose-700 font-bold";
+                else if (status === "확인필요") className = "text-teal-600 font-bold";
                 else if (status === "취소요청") className = "text-orange-600 font-bold";
                 else if (status === "변경요청") className = "text-blue-600 font-bold";
                 else if (status === "취소") className = "text-red-600 font-bold line-through";
@@ -2185,6 +2190,15 @@ function AllReservationsContent() {
                     )}
                 </button>
                 <button
+                    onClick={() => setActiveTab('check')}
+                    className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors flex items-center gap-2 ${activeTab === 'check' ? 'bg-teal-50 text-teal-600 border-b-2 border-teal-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
+                >
+                    확인 필요
+                    {tabCounts.check > 0 && (
+                        <span className="bg-teal-100 text-teal-700 text-xs px-1.5 py-0.5 rounded-full">{tabCounts.check}</span>
+                    )}
+                </button>
+                <button
                     onClick={() => setActiveTab('cancellation')}
                     className={`px-4 py-2 font-bold text-sm rounded-t-lg transition-colors flex items-center gap-2 ${activeTab === 'cancellation' ? 'bg-orange-50 text-orange-600 border-b-2 border-orange-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
                 >
@@ -2206,6 +2220,8 @@ function AllReservationsContent() {
 
             {activeTab === 'guidance' ? (
                 <GuidanceNeededView />
+            ) : activeTab === 'check' ? (
+                <NeedsCheckView />
             ) : activeTab === 'cancellation' ? (
                 <CancellationRequestsView />
             ) : activeTab === 'reschedule' ? (

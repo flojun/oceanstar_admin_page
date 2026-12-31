@@ -48,6 +48,8 @@ export function DraggableBar({ reservation, index }: DraggableBarProps) {
                             ? 'bg-purple-100 text-purple-700'
                             : reservation.status === '정원초과'
                                 ? 'bg-rose-100 text-rose-700'
+                                : reservation.status === '확인필요'
+                                ? 'bg-teal-100 text-teal-700'
                                 : reservation.status === '변경요청'
                                     ? 'bg-blue-100 text-blue-700'
                                     : 'bg-yellow-100 text-yellow-700'
