@@ -446,12 +446,19 @@ function parseKlook(text: string): ParsedFields | null {
         adultCount: adult,
         childCount: child,
         pickupLocation: clean(field(text, '숙박하시는 호텔 주소')),
-        contact: phoneOf(field(text, '전화번호')) || phoneOf(field(text, '대표 예약자 핸드폰 번호')),
+        // 연락처 칸에 카톡 ID 와 전화번호를 같이: "카톡 : abcd / 연락처 : +82-010…".
+        // 알림톡은 '연락처 :' 뒤 번호로 보낸다 (alimtalk.ts toSolapiPhone).
+        contact: klookContact(kakao, phoneOf(field(text, '전화번호')) || phoneOf(field(text, '대표 예약자 핸드폰 번호'))),
         bookerEmail: clean(field(text, '대표 예약자 이메일 주소')),
-        // 패키지는 부(option)로, 주소는 픽업 칸으로 이미 들어가니 기타사항에는 적지 않는다.
-        note: [kakao && `카톡: ${kakao}`, cancelledQty && `취소수량: ${cancelledQty}`]
+        // 패키지는 부(option)로, 주소는 픽업 칸으로, 카톡은 연락처 칸으로 들어가니 기타사항에는 적지 않는다.
+        note: [cancelledQty && `취소수량: ${cancelledQty}`]
             .filter(Boolean).join(' / '),
     };
+}
+
+function klookContact(kakao: string, phone: string): string {
+    if (!kakao) return phone;
+    return phone ? `카톡 : ${kakao} / 연락처 : ${phone}` : `카톡 : ${kakao}`;
 }
 
 function parseGyg(text: string): ParsedFields | null {

@@ -10,6 +10,7 @@ import { getPickupLocations, resolveNearestPickup } from '@/lib/nearestPickup';
 import { pickupBaseName } from '@/constants/pickupLocations';
 import { imapAccounts, openAllMail } from '@/lib/imapAccounts';
 import { checkCapacity, OVER_CAPACITY_STATUS } from '@/lib/capacity';
+import { phonePartOf } from '@/lib/contactPhone';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 
@@ -325,7 +326,8 @@ async function findHandEntered(b: OtaBooking): Promise<{ id: string; booker_emai
     const { data } = await supabaseServer.from('reservations')
         .select('id, name, contact, booker_email')
         .eq('source', b.source).eq('tour_date', b.tourDate).is('order_id', null).neq('status', '취소');
-    const norm = (v: string | null) => (v || '').replace(/[\s\-+]/g, '').toLowerCase();
+    // 클룩 연락처는 "카톡 : abcd / 연락처 : 010…" 이라 번호 부분끼리 비교한다.
+    const norm = (v: string | null) => phonePartOf(v || '').replace(/[\s\-+]/g, '').toLowerCase();
     const hits = (data || []).filter((r) =>
         (b.name && norm(r.name) === norm(b.name)) || (b.contact && norm(r.contact) === norm(b.contact)));
     return hits.length === 1 ? hits[0] : null;

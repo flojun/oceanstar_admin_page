@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert';
 import { parseOtaEmail, isCustomerMessageSubject, isConfirmRequestSubject, orderIdFromSubject, optionFromTime } from '../src/lib/otaEmailParser.ts';
+import { phonePartOf } from '../src/lib/contactPhone.ts';
 
 const row = (label: string, value: string) => `<tr><td>${label}:</td><td>${value}</td></tr>`;
 
@@ -49,10 +50,14 @@ assert.equal(klookNew.option, '1부');
 assert.equal(klookNew.pax, '2명');
 assert.equal(klookNew.adultCount, 2);
 assert.equal(klookNew.pickupLocation, 'Hyatt Regency Waikiki Beach Resort And Spa');
-assert.equal(klookNew.contact, '+82-01086175716');
 assert.equal(klookNew.bookerEmail, 'ppoyann2@gmail.com');
-// 기타사항에는 카톡만. 패키지·주소는 넣지 않는다.
-assert.equal(klookNew.note, '카톡: smllep');
+// 카톡 ID 는 연락처 칸에 번호와 같이. 기타사항에는 패키지·주소·카톡 모두 넣지 않는다.
+assert.equal(klookNew.contact, '카톡 : smllep / 연락처 : +82-01086175716');
+assert.equal(klookNew.note, '');
+// 알림톡·수기 매칭은 '연락처 :' 뒤 번호만 쓴다
+assert.equal(phonePartOf(klookNew.contact), '+82-01086175716');
+assert.equal(phonePartOf('카톡 : smllep'), '카톡 : smllep');   // 번호가 없으면 그대로 → 알림톡 안 감
+assert.equal(phonePartOf('010-1234-5678'), '010-1234-5678');
 
 // 실제 메일(VJB328586)은 호텔 질문과 답이 한 줄이다: "…카카오톡으로 안내 드립니다.: 힐튼 하와이안 빌리지".
 // 라벨을 글자로만 찾으면 이 줄이 먼저 걸려 호텔이 카톡 ID 로 들어갔다.
@@ -65,7 +70,7 @@ const klookSameLine = parseOtaEmail(
     'Klook.com <noreply@klook.com>',
 );
 assert.ok(klookSameLine, 'klook 한 줄 호텔 파싱 실패');
-assert.equal(klookSameLine.note, '카톡: smllep', `호텔이 카톡으로 읽혔다: ${klookSameLine.note}`);
+assert.ok(klookSameLine.contact.startsWith('카톡 : smllep /'), `호텔이 카톡으로 읽혔다: ${klookSameLine.contact}`);
 
 // 취소 메일은 본문이 신규와 완전히 동일하다. 제목으로만 갈린다.
 const klookCancel = parseOtaEmail(

@@ -1,12 +1,13 @@
 import crypto from 'crypto';
 import { getPickupDisplayNameByLang } from '@/constants/pickupLocations';
+import { phonePartOf } from '@/lib/contactPhone';
 
 /**
  * 연락처 칸(자유 입력)을 솔라피가 받는 꼴 { country, to } 로 바꾼다.
  * 카카오톡 ID 처럼 번호가 아니거나 한국·미국 번호가 아니면 null — 보내지 않는다.
  */
 export function toSolapiPhone(contact: string): { country: string; to: string } | null {
-    const raw = contact.replace(/[\s\-().]/g, '');
+    const raw = phonePartOf(contact).replace(/[\s\-().]/g, '');
     if (!/^\+?\d+$/.test(raw)) return null;
     const digits = raw.replace('+', '');
     // 한국: 010…, +82 10…, +82 010…
