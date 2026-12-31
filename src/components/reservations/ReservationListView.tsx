@@ -14,6 +14,8 @@ import { format, parseISO } from "date-fns";
 import { ko } from "date-fns/locale";
 import type { TourSetting } from "@/lib/tourUtils";
 import { getFilterTabs } from "@/lib/tourUtils";
+import { SessionBlockButton } from "@/components/reservations/SessionBlockButton";
+import { BLOCKABLE_TOURS, type SessionBlockState } from "@/lib/sessionBlock";
 
 const getShortTabName = (name: string) => {
     if (!name) return "";
@@ -59,6 +61,37 @@ export function ReservationListView({ defaultDate }: ReservationListViewProps) {
 
     // Tour Settings State (Dynamic)
     const [tourSettings, setTourSettings] = useState<TourSetting[]>([]);
+
+    // Block 상태 (선택한 날짜의 1·2·3부, 사유: 마감/모객부족/기타)
+    const [blockStates, setBlockStates] = useState<SessionBlockState[]>([]);
+    const fetchBlockStates = async () => {
+        try {
+            const res = await fetch(`/api/admin/session-block?date=${selectedDate}`);
+            const json = await res.json();
+            setBlockStates(json.success ? json.states : []);
+        } catch (e) {
+            console.error("Block 상태 조회 실패:", e);
+            setBlockStates([]);
+        }
+    };
+    useEffect(() => { fetchBlockStates(); }, [selectedDate]);
+
+    const renderBlockButton = (groupName: string, items: Reservation[]) => {
+        const label = getShortTabName(groupName);
+        const tourId = BLOCKABLE_TOURS[label];
+        if (!tourId) return null;
+        return (
+            <SessionBlockButton
+                date={selectedDate}
+                tourId={tourId}
+                label={label}
+                totalPax={calculateTotalPax(items)}
+                state={blockStates.find((s) => s.tourId === tourId)}
+                disabled={selectedDate < getHawaiiDateStr()}
+                onChanged={fetchBlockStates}
+            />
+        );
+    };
 
     // Search State
     const [searchCriteria, setSearchCriteria] = useState<'name' | 'source' | 'tour_date' | 'contact'>('name');
@@ -495,6 +528,7 @@ export function ReservationListView({ defaultDate }: ReservationListViewProps) {
                                         <span className="text-sm font-bold text-black bg-gray-50 px-2 py-0.5 rounded-full border border-gray-200">
                                             총 {calculateTotalPax(items)}명
                                         </span>
+                                        {renderBlockButton(groupName, items)}
                                     </h3>
                                     <ReservationTable
                                         reservations={items}
@@ -519,6 +553,7 @@ export function ReservationListView({ defaultDate }: ReservationListViewProps) {
                                 <span className="text-sm font-bold text-black bg-gray-50 px-2 py-0.5 rounded-full border border-gray-200">
                                     총 {calculateTotalPax(filteredData)}명
                                 </span>
+                                {renderBlockButton(activeTab, filteredData)}
                             </h3>
                         </div>
                         <ReservationTable
