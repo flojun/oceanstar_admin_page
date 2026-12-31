@@ -220,21 +220,28 @@ export async function GET(request: Request) {
                             // 기존 예약 검색 (order_id)
                             const { data: existing } = await supabaseServer
                                 .from('reservations')
-                                .select('id, status')
+                                .select('id, status, pax')
                                 .eq('order_id', reservation.orderNumber)
                                 .maybeSingle();
 
                             if (existing) {
+                                // 인원은 확정완료(새 양식)에만 있다. 확정대기로 먼저 만든 행은 인원이 비어 있으니
+                                // 여기서 채운다. 운영자가 이미 적은 인원은 덮어쓰지 않는다.
+                                const fillPax = !existing.pax && reservation.pax ? { pax: reservation.pax } : {};
+
                                 // 같은 메일을 다시 읽어도 두 번 세거나 두 번 알리지 않는다.
                                 // 취소된 건은 확정완료 메일을 다시 읽어도 **되살리지 않는다.**
                                 if (existing.status !== '예약대기' && existing.status !== '대기') {
+                                    if (fillPax.pax) {
+                                        await supabaseServer.from('reservations').update(fillPax).eq('id', existing.id);
+                                    }
                                     await client.messageFlagsAdd(msg.uid, [PROCESSED, '\\Seen'], { uid: true });
                                     continue;
                                 }
 
                                 const { error: updateError } = await supabaseServer
                                     .from('reservations')
-                                    .update({ status: '예약확정' })
+                                    .update({ status: '예약확정', ...fillPax })
                                     .eq('id', existing.id);
 
                                 if (updateError) {
