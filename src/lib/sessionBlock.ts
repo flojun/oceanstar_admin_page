@@ -34,3 +34,24 @@ export interface SessionBlockState {
     reason: string | null;
     platforms: { platform: string; action: 'block' | 'unblock'; status: PlatformBlockStatus; note: string | null }[];
 }
+
+/**
+ * 마이리얼트립 인원 표에는 1부·2부 구분이 없다(손님이 요청사항에 부를 적는다).
+ * 그래서 1부·2부는 같은 칸 'turtle' 하나로 묶이고, 둘 다 Block 일 때만 0명으로 닫는다.
+ * 선셋은 'sunset' — 선셋 단독 상품은 예약 불가 날짜, 메인 상품은 선셋 옵션 0명.
+ */
+export const MRT_SLOT: Record<string, 'turtle' | 'sunset'> = {
+    morning1: 'turtle',
+    morning2: 'turtle',
+    sunset: 'sunset',
+};
+
+/** reservations.option 에 들어가는 이름들 (tourUtils LEGACY_OPTION_MAP 과 같은 값) */
+export const OPTION_LABELS: Record<string, string[]> = {
+    morning1: ['1부', '거북이 1부', '1부 거북이 스노클링'],
+    morning2: ['2부', '거북이 2부', '2부 거북이 스노클링'],
+    sunset: ['3부', '선셋', '거북이 3부', '선셋 거북이 스노클링'],
+};
+
+/** 모객부족 Block 때 이미 있던 손님에게 거는 상태 */
+export const MOVE_NEEDED_STATUS = '이동필요';

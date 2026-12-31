@@ -28,8 +28,8 @@ export async function GET(request: Request) {
         .is('captured_at', null)
         // 웹사이트 예약은 '안내필요' 로 들어온다(stripeBooking). 운영자가 아직 '예약확정' 으로
         // 안 바꿨다고 캡처를 건너뛰면 승인이 만료돼 결제가 통째로 사라진다.
-        // '확인필요' 도 마찬가지로 살아 있는 예약이다.
-        .in('status', ['예약확정', '안내필요', '확인필요']);
+        // '확인필요'·'이동필요'(모객부족 Block 으로 옮겨야 하는 손님) 도 마찬가지로 살아 있는 예약이다.
+        .in('status', ['예약확정', '안내필요', '확인필요', '이동필요']);
 
     if (error) {
         console.error('[capture-cron] 예약 조회 실패:', error);

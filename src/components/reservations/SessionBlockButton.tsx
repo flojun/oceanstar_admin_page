@@ -32,6 +32,7 @@ export function SessionBlockButton({ date, tourId, label, totalPax, state, disab
     const [picking, setPicking] = useState(false);
     const boxRef = useRef<HTMLSpanElement>(null);
     const blocked = !!state?.blocked;
+    const isMorning = tourId === "morning1" || tourId === "morning2";
 
     // 사유 선택 창 바깥을 누르면 닫는다
     useEffect(() => {
@@ -54,9 +55,10 @@ export function SessionBlockButton({ date, tourId, label, totalPax, state, disab
             });
             const json = await res.json().catch(() => ({}));
             if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
-            if (!json.routineFired) {
-                alert("웹사이트는 처리됐습니다. 마이리얼트립은 다음 정기 처리 때 반영됩니다.");
-            }
+            const notes: string[] = [];
+            if (json.movedCount > 0) notes.push(`이미 있던 예약 ${json.movedCount}건을 '이동필요'로 바꿨습니다.`);
+            if (json.platformQueued && !json.routineFired) notes.push("마이리얼트립은 다음 정기 처리 때 반영됩니다.");
+            if (notes.length) alert(notes.join("\n"));
             onChanged();
         } catch (e) {
             alert(`처리 중 오류가 발생했습니다: ${e instanceof Error ? e.message : e}`);
@@ -66,7 +68,7 @@ export function SessionBlockButton({ date, tourId, label, totalPax, state, disab
     };
 
     const unblock = () => {
-        if (!confirm(`${date} ${label} Block을 해제하고 다시 열까요?\n(웹사이트는 바로 열리고, 마이리얼트립은 Claude 가 다시 엽니다)`)) return;
+        if (!confirm(`${date} ${label} Block을 해제하고 다시 열까요?\n(웹사이트는 바로 열리고, 마이리얼트립이 닫혀 있었다면 Claude 가 다시 엽니다.\n'이동필요'로 바뀐 손님 상태는 그대로 둡니다)`)) return;
         send("unblock");
     };
 
@@ -77,6 +79,14 @@ export function SessionBlockButton({ date, tourId, label, totalPax, state, disab
                 <span className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-red-700">
                     {state?.reason || "사유 없음"}
                 </span>
+                {isMorning && !state?.platforms.some((p) => p.action === "block") && (
+                    <span
+                        title="1부·2부는 마이리얼트립에서 같은 칸이라, 둘 다 Block일 때만 닫습니다. 그 전까지 이 부로 들어온 예약에는 다른 부 제안 문구를 보냅니다."
+                        className="rounded-md border border-gray-200 bg-gray-50 px-2 py-1 font-semibold text-gray-500"
+                    >
+                        마이리얼트립 그대로 (1·2부 같은 칸)
+                    </span>
+                )}
                 {state?.platforms
                     .filter((p) => p.action === "block")
                     .map((p) => (

@@ -6,14 +6,14 @@ import {
     BLOCKABLE_TOURS,
     BLOCK_PLATFORMS,
     BLOCK_REASONS,
+    MOVE_NEEDED_STATUS,
+    MRT_SLOT,
+    OPTION_LABELS,
     PLATFORM_LABEL,
     type SessionBlockState,
 } from '@/lib/sessionBlock';
 
 const TOUR_IDS = new Set(Object.values(BLOCKABLE_TOURS));
-const TOUR_LABEL: Record<string, string> = Object.fromEntries(
-    Object.entries(BLOCKABLE_TOURS).map(([label, id]) => [id, label]),
-);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** GET /api/admin/session-block?date=YYYY-MM-DD → 그날 1·2·3부의 Block 상태 */
@@ -43,10 +43,11 @@ export async function GET(request: Request) {
 
     const states: SessionBlockState[] = [...TOUR_IDS].map((tourId) => {
         const row = (blocked.data ?? []).find((b) => b.tour_id === tourId);
-        // 플랫폼마다 가장 최근 요청 하나만 보여 준다
+        // 플랫폼 요청은 마이리얼트립 칸(turtle / sunset) 단위로 쌓인다. 플랫폼마다 가장 최근 것 하나만.
+        const slot = MRT_SLOT[tourId];
         const latest = new Map<string, (typeof requests.data)[number]>();
         for (const r of requests.data ?? []) {
-            if (r.tour_id === tourId && !latest.has(r.platform)) latest.set(r.platform, r);
+            if (r.tour_id === slot && !latest.has(r.platform)) latest.set(r.platform, r);
         }
         return {
             tourId,
@@ -81,51 +82,76 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: '지난 날짜는 바꿀 수 없습니다' }, { status: 400 });
     }
 
+    const slot = MRT_SLOT[tourId];
+    const slotTours = Object.keys(MRT_SLOT).filter((t) => MRT_SLOT[t] === slot);
+    const slotClosed = async () => {
+        const { data } = await supabaseServer.from('blocked_dates').select('tour_id').eq('date', date).in('tour_id', slotTours);
+        return (data ?? []).length === slotTours.length; // 칸을 쓰는 옵션이 전부 막혔나
+    };
+    const wasClosed = await slotClosed();
+
+    // 1) 웹사이트·여행사 예약 차단 / 해제
     if (action === 'block') {
-        // 1) 웹사이트·여행사 예약 차단 (이미 막혀 있으면 그대로 둔다)
         const { error } = await supabaseServer
             .from('blocked_dates')
-            .upsert([{ date, tour_id: tourId, reason }], {
-                onConflict: 'date,tour_id',
-                ignoreDuplicates: true,
-            });
+            .upsert([{ date, tour_id: tourId, reason }], { onConflict: 'date,tour_id', ignoreDuplicates: true });
         if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     } else {
         const { error } = await supabaseServer.from('blocked_dates').delete().eq('date', date).eq('tour_id', tourId);
         if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
-    // 2) 아직 처리 안 된 반대 요청은 의미가 없어졌으니 건너뛴다
-    await supabaseServer
-        .from('platform_blocks')
-        .update({ status: 'skipped', note: '반대 요청으로 대체', done_at: new Date().toISOString() })
-        .eq('date', date)
-        .eq('tour_id', tourId)
-        .eq('status', 'pending');
+    // 2) 모객부족·기타로 막으면 이미 있던 손님은 '이동필요' (마감은 기존 손님이 그대로 간다)
+    let movedCount = 0;
+    if (action === 'block' && (reason === '모객부족' || reason === '기타')) {
+        const { data, error } = await supabaseServer
+            .from('reservations')
+            .update({ status: MOVE_NEEDED_STATUS })
+            .eq('tour_date', date)
+            .in('option', OPTION_LABELS[tourId])
+            .not('status', 'in', '("취소","취소요청","이동필요")')
+            .select('id');
+        if (error) console.error('[session-block] 이동필요 변경 실패', error);
+        movedCount = data?.length ?? 0;
+    }
 
-    // 3) 브라우저로 닫아야 하는 플랫폼 요청
-    const { error: queueError } = await supabaseServer.from('platform_blocks').insert(
-        BLOCK_PLATFORMS.map((platform) => ({
-            date,
-            tour_id: tourId,
-            platform,
-            action,
-            reason: action === 'block' ? reason : null,
-        })),
-    );
-    if (queueError) {
-        return NextResponse.json({ success: false, error: queueError.message }, { status: 500 });
+    // 3) 마이리얼트립 칸이 실제로 닫히거나 열릴 때만 요청을 쌓는다
+    //    (1부나 2부 하나만 막으면 1·2부 같은 칸이라 마이리얼트립은 그대로)
+    const isClosed = await slotClosed();
+    let platformQueued = false;
+    if (wasClosed !== isClosed) {
+        const platformAction = isClosed ? 'block' : 'unblock';
+        await supabaseServer
+            .from('platform_blocks')
+            .update({ status: 'skipped', note: '반대 요청으로 대체', done_at: new Date().toISOString() })
+            .eq('date', date)
+            .eq('tour_id', slot)
+            .eq('status', 'pending');
+        const { error: queueError } = await supabaseServer.from('platform_blocks').insert(
+            BLOCK_PLATFORMS.map((platform) => ({
+                date,
+                tour_id: slot,
+                platform,
+                action: platformAction,
+                reason: platformAction === 'block' ? reason : null,
+            })),
+        );
+        if (queueError) {
+            return NextResponse.json({ success: false, error: queueError.message }, { status: 500 });
+        }
+        platformQueued = true;
     }
 
     // 4) 맥의 Claude 예약 작업을 바로 깨운다. 실패해도 pending 은 남아 다음 정기 처리가 이어받는다.
-    const fired = await fireClaudeRoutine(
-        `[Block] ${date} ${TOUR_LABEL[tourId]} ${action === 'block' ? `닫기 (사유: ${reason})` : '다시 열기'}\n` +
-            `platform_blocks 의 pending 요청(${BLOCK_PLATFORMS.map((p) => PLATFORM_LABEL[p] ?? p).join(', ')})을 처리해 주세요.`,
-    );
+    const fired = platformQueued
+        ? await fireClaudeRoutine(
+              `[Block] ${date} ${slot === 'turtle' ? '1·2부(거북이 칸)' : '3부(선셋)'} ${isClosed ? `닫기 (사유: ${reason})` : '다시 열기'}\n` +
+                  `platform_blocks 의 pending 요청(${BLOCK_PLATFORMS.map((p) => PLATFORM_LABEL[p] ?? p).join(', ')})을 처리해 주세요.`,
+          )
+        : false;
 
-    return NextResponse.json({ success: true, routineFired: fired });
+    return NextResponse.json({ success: true, platformQueued, routineFired: fired, movedCount });
 }
-
 async function fireClaudeRoutine(text: string): Promise<boolean> {
     const id = process.env.CLAUDE_BLOCK_ROUTINE_ID;
     const token = process.env.CLAUDE_BLOCK_ROUTINE_TOKEN;

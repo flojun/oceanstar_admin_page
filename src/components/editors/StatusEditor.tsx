@@ -15,6 +15,7 @@ export default function StatusEditor<R, SR>({ row, column, onRowChange, onClose 
         { value: "안내필요", label: "안내필요 (Needs Info)", color: "text-purple-600" },
         { value: "정원초과", label: "정원초과 (Over Capacity)", color: "text-rose-700" },
         { value: "확인필요", label: "확인필요 (Check)", color: "text-teal-600" },
+        { value: "이동필요", label: "이동필요 (Move)", color: "text-amber-600" },
         { value: "취소요청", label: "취소요청 (Request Cncl)", color: "text-orange-600" },
         { value: "취소", label: "취소 (Cancel)", color: "text-red-600" },
     ];
@@ -84,7 +85,7 @@ export default function StatusEditor<R, SR>({ row, column, onRowChange, onClose 
                             className={`px-3 py-2 cursor-pointer hover:bg-blue-50 flex items-center gap-2 ${opt.value === initialValue ? 'bg-blue-50 font-bold' : ''}`}
                             onClick={() => handleSelect(opt.value)}
                         >
-                            <span className={`w-2 h-2 rounded-full ${opt.value === '예약확정' ? 'bg-green-500' : opt.value === '예약대기' ? 'bg-yellow-500' : opt.value === '안내필요' ? 'bg-purple-500' : opt.value === '정원초과' ? 'bg-rose-700' : opt.value === '확인필요' ? 'bg-teal-500' : opt.value === '취소요청' ? 'bg-orange-500' : 'bg-red-500'}`} />
+                            <span className={`w-2 h-2 rounded-full ${opt.value === '예약확정' ? 'bg-green-500' : opt.value === '예약대기' ? 'bg-yellow-500' : opt.value === '안내필요' ? 'bg-purple-500' : opt.value === '정원초과' ? 'bg-rose-700' : opt.value === '확인필요' ? 'bg-teal-500' : opt.value === '이동필요' ? 'bg-amber-500' : opt.value === '취소요청' ? 'bg-orange-500' : 'bg-red-500'}`} />
                             <span className={opt.color}>{opt.label}</span>
                         </div>
                     ))}
