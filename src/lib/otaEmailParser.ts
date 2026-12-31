@@ -197,6 +197,14 @@ function field(text: string, label: string): string {
  * [4HR w/PickUp] …" 로 바꿨다. 제목 줄에 "Pickup" 이 들어 있어서 `field(text, 'Pickup')` 이
  * 상품명을 픽업 주소로 읽었고, 그 문구를 지오코딩한 와이키키 중심 근처(HM 등)가 픽업으로 들어갔다.
  */
+/**
+ * 기타사항에 적을 언어는 이름만. "English (Live tour guide)" → "English".
+ * 금액·주소 같은 것은 기타사항에 적지 않는다 (금액은 정산서, 주소는 픽업 칸).
+ */
+function languageOf(raw: string): string {
+    return clean(raw).replace(/\s*[(\[].*$/, '').replace(/\s+-\s+.*$/, '').trim();
+}
+
 function labelledValue(text: string, label: string): string {
     const lines = text.split('\n');
     const head = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*[:：]|\\s|$)`);
@@ -423,7 +431,9 @@ function parseKlook(text: string): ParsedFields | null {
     const travelers = xFormLines(text, '여행자') || clean(field(text, '남은 수량'));
     const { adult, child } = paxFromXForm(travelers);
 
-    const kakao = clean(field(text, '카카오톡'));
+    // 줄 머리가 '카카오톡' 인 칸만 본다. 그냥 찾으면 호텔 질문 문장
+    // "… 픽업 장소를 카카오톡으로 안내 드립니다.: 힐튼 하와이안 빌리지" 가 먼저 걸려 호텔이 카톡 ID 로 들어간다.
+    const kakao = clean(labelledValue(text, '카카오톡'));
     const pkg = clean(field(text, '패키지'));
 
     return {
@@ -438,7 +448,8 @@ function parseKlook(text: string): ParsedFields | null {
         pickupLocation: clean(field(text, '숙박하시는 호텔 주소')),
         contact: phoneOf(field(text, '전화번호')) || phoneOf(field(text, '대표 예약자 핸드폰 번호')),
         bookerEmail: clean(field(text, '대표 예약자 이메일 주소')),
-        note: [pkg && `패키지: ${pkg}`, kakao && `카톡: ${kakao}`, cancelledQty && `취소수량: ${cancelledQty}`]
+        // 패키지는 부(option)로, 주소는 픽업 칸으로 이미 들어가니 기타사항에는 적지 않는다.
+        note: [kakao && `카톡: ${kakao}`, cancelledQty && `취소수량: ${cancelledQty}`]
             .filter(Boolean).join(' / '),
     };
 }
@@ -455,8 +466,7 @@ function parseGyg(text: string): ParsedFields | null {
     const participants = xFormLines(text, 'Number of participants');
     const { adult, child } = paxFromXForm(participants);
 
-    const lang = clean(field(text, 'Tour language'));
-    const price = clean(field(text, 'Price'));
+    const lang = languageOf(field(text, 'Tour language'));
     const reason = clean(field(text, 'Cancellation reason'));
 
     // 신규 메일은 이름·이메일·전화·언어가 공백 없이 한 줄로 붙어서 온다.
@@ -482,7 +492,7 @@ function parseGyg(text: string): ParsedFields | null {
         pickupLocation: clean(labelledValue(text, 'Pickup')).replace(/\s*Open in Google Maps\s*$/i, '').trim(),
         contact: phoneOf(phoneTail) || phoneOf(field(text, 'Phone')),
         bookerEmail: emailPart.trim() || text.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] || '',
-        note: [lang && `언어: ${lang}`, price && `금액: ${price}`, reason && `취소사유: ${reason}`]
+        note: [lang && `언어: ${lang}`, reason && `취소사유: ${reason}`]
             .filter(Boolean).join(' / '),
     };
 }
@@ -545,7 +555,7 @@ function parseGygUpdate(text: string): ParsedFields | null {
         .trim();
 
     const total = Number(valueAfterLabel(text, 'Number of participants').match(/\d+/)?.[0] || 0);
-    const lang = valueAfterLabel(text, 'Language');
+    const lang = languageOf(valueAfterLabel(text, 'Language'));
 
     return {
         orderId,
@@ -583,8 +593,7 @@ function parseViator(text: string): ParsedFields | null {
     const grade = [field(text, 'Tour Grade Code'), field(text, 'Tour Grade'), field(text, 'Tour Option')]
         .filter(Boolean).join(' ');
 
-    const lang = clean(field(text, 'Tour Language'));
-    const rate = clean(field(text, 'Net Rate'));
+    const lang = languageOf(field(text, 'Tour Language'));
 
     return {
         orderId,
@@ -598,7 +607,7 @@ function parseViator(text: string): ParsedFields | null {
         // "(Alternate Phone)AU+61 0478 174 157 Send the customer a message." 에서 번호만.
         contact: phoneOf(field(text, 'Phone')),
         bookerEmail: '',
-        note: [lang && `언어: ${lang}`, rate && `요금: ${rate}`].filter(Boolean).join(' / '),
+        note: lang ? `언어: ${lang}` : '',
     };
 }
 

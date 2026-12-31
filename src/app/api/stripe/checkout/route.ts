@@ -162,7 +162,8 @@ export async function POST(req: Request) {
             `오션스타 ${optionLabel}`;
 
         let order_id = generateOrderId();
-        const noteText = `(성${body.adultCount}/아${body.childCount}) (예약번호 ${order_id}) [${currency}결제] (Stripe)${partner === 'aloh-sale' ? ` [ALOH 특가 $${ALOH_SALE.prices[tourSetting.tour_id]}]` : ''}`;
+        // 예약번호는 예약번호 칸(order_id), 결제 통화는 currency 칸에 따로 있다. 기타사항에는 인원만.
+        const noteText = `(성${body.adultCount}/아${body.childCount})${partner === 'aloh-sale' ? ` [ALOH 특가 $${ALOH_SALE.prices[tourSetting.tour_id]}]` : ''}`;
         const stripeCurrency = currency.toLowerCase();
 
         const session = await stripe.checkout.sessions.create({

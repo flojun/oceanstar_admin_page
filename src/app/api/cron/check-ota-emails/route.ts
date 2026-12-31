@@ -145,15 +145,10 @@ export async function GET(request: Request) {
                                 continue;
                             }
 
-                            // OTA 는 픽업 장소가 아니라 묵는 호텔 주소를 준다.
-                            // 가장 가까운 픽업 장소로 바꾸되 원문 주소는 note 에 남긴다.
+                            // OTA 는 픽업 장소가 아니라 묵는 호텔 주소를 준다. 가장 가까운 픽업 장소로 바꾼다.
+                            // (원문 주소는 기타사항에 적지 않는다. 너무 길고, 필요하면 메일에서 본다.)
                             if ((booking.kind === 'new' || booking.kind === 'update') && booking.pickupLocation) {
-                                const resolved = await resolveNearestPickup(booking.pickupLocation, pickupLocations);
-                                if (resolved !== booking.pickupLocation) {
-                                    booking.note = [booking.note, `주소: ${booking.pickupLocation}`]
-                                        .filter(Boolean).join(' / ');
-                                    booking.pickupLocation = resolved;
-                                }
+                                booking.pickupLocation = await resolveNearestPickup(booking.pickupLocation, pickupLocations);
                             }
 
                             const { outcome, detail } = booking.kind === 'new' ? await handleNew(booking)

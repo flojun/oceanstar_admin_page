@@ -76,7 +76,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         const order_id = generateOrderId();
         const noteText = [
-            `(예약번호 ${order_id}) [${currency}결제] (맞춤링크)`,
+            '(맞춤링크)',   // 예약번호·통화는 각자 칸에 따로 있다
             note?.trim(),
         ].filter(Boolean).join(' ');
 

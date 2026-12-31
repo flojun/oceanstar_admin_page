@@ -51,6 +51,21 @@ assert.equal(klookNew.adultCount, 2);
 assert.equal(klookNew.pickupLocation, 'Hyatt Regency Waikiki Beach Resort And Spa');
 assert.equal(klookNew.contact, '+82-01086175716');
 assert.equal(klookNew.bookerEmail, 'ppoyann2@gmail.com');
+// 기타사항에는 카톡만. 패키지·주소는 넣지 않는다.
+assert.equal(klookNew.note, '카톡: smllep');
+
+// 실제 메일(VJB328586)은 호텔 질문과 답이 한 줄이다: "…카카오톡으로 안내 드립니다.: 힐튼 하와이안 빌리지".
+// 라벨을 글자로만 찾으면 이 줄이 먼저 걸려 호텔이 카톡 ID 로 들어갔다.
+const klookSameLine = parseOtaEmail(
+    `<p>클룩에서 예약을 확정한 뒤 바우처를 발급했습니다.</p>${KLOOK_BODY.replace(
+        /<tr><td>숙박하시는 호텔 주소를[\s\S]*?<\/tr>/,
+        `${row('숙박하시는 호텔 주소를 적어주세요. 예약 확정 후 호텔에 따른 지정 픽업 장소를 카카오톡으로 안내 드립니다.', '힐튼 하와이안 빌리지')}`,
+    )}`,
+    '[Klook] 클룩 예약내역 확정 - 한국어 가이드 - 하와이 거북이 스노클링 - 2026-12-26 -  - VJB328586',
+    'Klook.com <noreply@klook.com>',
+);
+assert.ok(klookSameLine, 'klook 한 줄 호텔 파싱 실패');
+assert.equal(klookSameLine.note, '카톡: smllep', `호텔이 카톡으로 읽혔다: ${klookSameLine.note}`);
 
 // 취소 메일은 본문이 신규와 완전히 동일하다. 제목으로만 갈린다.
 const klookCancel = parseOtaEmail(
@@ -123,7 +138,8 @@ assert.ok(gygNew.pickupLocation.startsWith('Hilton Garden Inn'));
 assert.ok(!/Open in Google Maps/.test(gygNew.pickupLocation), '"Open in Google Maps" 가 안 떨어졌다');
 assert.equal(gygNew.contact, '+818022082909');
 assert.equal(gygNew.bookerEmail, 'customer-fm6nb7dfd2y7dk7t@reply.getyourguide.com');
-assert.ok(gygNew.note.includes('Japanese'), '언어가 note 에 없다');
+// 언어는 이름만, 금액은 넣지 않는다 ("Japanese (Live tour guide)" / "$ 418.00")
+assert.equal(gygNew.note, '언어: Japanese');
 assert.ok(!gygNew.note.includes('(아'), '성인만 있는데 아동 표기가 붙었다');
 
 // 인원 종류가 여럿이면 <br> 로 줄을 나눠 온다. 순서도 메일마다 다르다 (실제 GYG48YGAWKQ6 / GYG6H73QQBXV 구조).

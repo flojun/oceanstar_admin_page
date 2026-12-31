@@ -461,7 +461,7 @@ function AllReservationsContent() {
                     const targetColumn = columns[nextColIdx];
                     if (!targetColumn) return;
 
-                    const isAlwaysEditColumn = ['name', 'pickup_location', 'note'].includes(targetColumn.key);
+                    const isAlwaysEditColumn = ['name', 'pickup_location', 'note', 'order_id'].includes(targetColumn.key);
 
                     if (isAlwaysEditColumn) {
                         // For Always-Edit cells, we rely on the component's internal useEffect to grab focus.
@@ -1341,6 +1341,8 @@ function AllReservationsContent() {
                         contact: rest.contact || "",
                         note: rest.note || "",
                         source: rest.source || "",
+                        // 빈 예약번호는 null 로. cron 이 '예약번호 없는 수기 행' 을 order_id IS NULL 로 찾는다.
+                        order_id: rest.order_id?.trim() || null,
                     });
                 } else {
                     const { _grid_id, _capacityMsg, _capacityStatus, ...cleanRow } = row;
@@ -1349,6 +1351,7 @@ function AllReservationsContent() {
                     }
                     if (cleanRow.tour_date === "") cleanRow.tour_date = null;
                     if (cleanRow.pax === "") cleanRow.pax = null;
+                    if (typeof cleanRow.order_id === 'string') cleanRow.order_id = cleanRow.order_id.trim() || null;
                     
                     // Admin explicitly modified this row, so mark it as checked
                     cleanRow.is_admin_checked = true;
@@ -1777,6 +1780,28 @@ function AllReservationsContent() {
                 );
             }
         },
+        {
+            // 예약번호는 기타사항에 섞지 않고 따로 본다 (OTA·웹사이트·마이리얼트립 모두 order_id).
+            key: "order_id",
+            name: "예약번호",
+            renderEditCell: CustomTextEditor,
+            width: 150,
+            cellClass: "p-0",
+            headerCellClass: "text-center",
+            renderCell: (props: any) => {
+                const idx = props.rowIdx;
+                const isSelected = selectedCell?.rowIdx === idx && selectedCell?.idx === props.column.idx;
+                return (
+                    <CustomTextEditor
+                        {...props}
+                        isAlwaysOn={true}
+                        isSelected={isSelected}
+                        onRowChange={(newRow: any) => applyCellEditsRef.current([{ row: newRow, key: props.column.key }])}
+                        onNavigate={(action) => handleEditorNavigation(action, idx, props.column.idx)}
+                    />
+                );
+            }
+        },
     ], [selectedRows, rows, filteredRows, lastSelectedIdx, noteColWidth, tourSettings]);
 
     // Shift+Click Range Selection + Mobile Double-Tap Edit
@@ -1898,10 +1923,12 @@ function AllReservationsContent() {
                     }
                 }
 
-                const { data, error } = await supabase
-                    .from('reservations')
-                    .select('*')
-                    .ilike(searchCriteria, `%${normalizedQuery}%`)
+                // '예약번호/기타' 는 예약번호 열과 기타사항을 같이 찾는다 (예약번호가 기타사항에서 빠졌다).
+                const like = `%${normalizedQuery.replace(/[,()]/g, ' ')}%`;
+                const base = supabase.from('reservations').select('*');
+                const { data, error } = await (searchCriteria === 'note'
+                    ? base.or(`note.ilike.${like},order_id.ilike.${like}`)
+                    : base.ilike(searchCriteria, `%${normalizedQuery}%`))
                     .order('receipt_date', { ascending: false })
                     .order('created_at', { ascending: false })
                     .limit(200);
@@ -1916,7 +1943,9 @@ function AllReservationsContent() {
                 // Fallback: filter locally
                 const localQuery = query.toLowerCase();
                 const localFiltered = rows.filter(row => {
-                    const value = String((row as any)[searchCriteria] || '').toLowerCase();
+                    const value = (searchCriteria === 'note'
+                        ? `${row.note || ''} ${(row as any).order_id || ''}`
+                        : String((row as any)[searchCriteria] || '')).toLowerCase();
                     return value.includes(localQuery);
                 });
                 setSearchResults(localFiltered);
