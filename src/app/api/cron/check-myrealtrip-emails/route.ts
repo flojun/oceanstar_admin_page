@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabaseServer';
-import { parseMyRealTripEmail } from '@/lib/myrealTripEmailParser';
+import { parseMyRealTripEmail, type MRTReservation } from '@/lib/myrealTripEmailParser';
+import { classifyMrtProduct, comboPairTag } from '@/lib/mrtProductKind';
 import { isUrgentTourDate } from '@/lib/reservationUrgency';
 import { sendDiscordUrgentAlert } from '@/lib/discordWebhook';
 import { getHawaiiDateStr , getReceiptDateStr } from '@/lib/timeUtils';
@@ -96,6 +97,69 @@ async function mergeIntoExisting(
     return true;
 }
 
+/**
+ * 새 예약 행을 넣는다. 콤보(스노클링+패러/제트)는 웹사이트 콤보처럼 **두 행**,
+ * 패러/제트 패키지는 옵션을 넣지 않고 '확인필요' 로 보류한다 (mrtProductKind.ts).
+ * 콤보·패키지는 투어일과 상관없이 Discord 로 알린다. 사람이 날짜·옵션을 정해야 해서다.
+ */
+async function insertBooking(reservation: MRTReservation, status: '예약대기' | '예약확정') {
+    const kind = classifyMrtProduct(reservation.productName, reservation.optionName);
+    type Row = {
+        order_id: string | null; name: string; pax: string | null; tour_date: string; source: string;
+        status: string; receipt_date: string; is_admin_checked: boolean; option?: string; note?: string;
+    };
+    const base: Row = {
+        order_id: reservation.orderNumber,
+        name: reservation.travelerName,
+        pax: reservation.pax || null,
+        tour_date: reservation.tourDate,
+        source: 'M',
+        status,
+        receipt_date: await getDynamicReceiptDateStr(),
+        is_admin_checked: false,
+    };
+
+    let rows: Row[] = [base];
+    let detail = '';
+    if (kind.kind === 'combo') {
+        const act = kind.activity;
+        rows = [
+            { ...base, note: `[거북이+${act} 콤보]` },
+            {
+                // 예약번호는 스노클링 행에만 둔다. order_id 로 한 행을 찾는 곳(확정·취소)이 두 행에 걸리지 않게.
+                ...base,
+                order_id: null,
+                status: '확인필요',
+                option: act,
+                note: `${comboPairTag(reservation.orderNumber)} [거북이+${act} 콤보] 메일에는 여행일이 하나뿐이라 ${act} 날짜를 확인해 주세요. 옵션명: ${reservation.optionName}`,
+            },
+        ];
+        detail = `콤보 두 행을 만들었습니다: 스노클링(부는 요청사항으로) + ${act}(확인필요, 날짜 확인). 옵션명: ${reservation.optionName}`;
+    } else if (kind.kind === 'package') {
+        rows = [{
+            ...base,
+            status: '확인필요',
+            note: `[패러/제트 패키지] 옵션 확인 필요 (패러만·제트만·둘 다). 옵션명: ${reservation.optionName}`,
+        }];
+        detail = `옵션을 넣지 않고 확인필요로 보류했습니다. 옵션명: ${reservation.optionName}`;
+    }
+
+    const { error } = await supabaseServer.from('reservations').insert(rows);
+    if (!error && detail) {
+        await sendDiscordUrgentAlert({
+            title: kind.kind === 'combo' ? '🧩 [확인필요] 마이리얼트립 콤보 예약' : '🪂 [확인필요] 마이리얼트립 패러/제트 패키지',
+            customerName: reservation.travelerName,
+            tourDate: reservation.tourDate,
+            option: reservation.optionName,
+            pax: reservation.pax || undefined,
+            source: '마이리얼트립',
+            orderNumber: reservation.orderNumber,
+            detail,
+        });
+    }
+    return { error };
+}
+
 export async function GET(request: Request) {
     try {
         // 인증 확인
@@ -175,19 +239,8 @@ export async function GET(request: Request) {
                                 continue;
                             }
 
-                            // INSERT (예약대기)
-                            const { error: insertError } = await supabaseServer
-                                .from('reservations')
-                                .insert({
-                                    order_id: reservation.orderNumber,
-                                    name: reservation.travelerName,
-                                    pax: reservation.pax || null,
-                                    tour_date: reservation.tourDate,
-                                    source: 'M',
-                                    status: '예약대기',
-                                    receipt_date: await getDynamicReceiptDateStr(),
-                                    is_admin_checked: false,
-                                });
+                            // INSERT (예약대기). 콤보는 두 행, 패러/제트 패키지는 확인필요.
+                            const { error: insertError } = await insertBooking(reservation, '예약대기');
 
                             if (insertError) {
                                 console.error(`[MRT Cron] INSERT 실패:`, insertError);
@@ -261,18 +314,7 @@ export async function GET(request: Request) {
                                 }
 
                                 // 확정대기를 놓친 경우 → INSERT (예약확정)
-                                const { error: insertError } = await supabaseServer
-                                    .from('reservations')
-                                    .insert({
-                                        order_id: reservation.orderNumber,
-                                        name: reservation.travelerName,
-                                        pax: reservation.pax || null,
-                                        tour_date: reservation.tourDate,
-                                        source: 'M',
-                                        status: '예약확정',
-                                        receipt_date: await getDynamicReceiptDateStr(),
-                                        is_admin_checked: false,
-                                    });
+                                const { error: insertError } = await insertBooking(reservation, '예약확정');
 
                                 if (insertError) {
                                     console.error(`[MRT Cron] 확정완료 INSERT 실패:`, insertError);
@@ -366,6 +408,23 @@ export async function GET(request: Request) {
                             }
 
                             cancelProcessed++;
+
+                            // 콤보의 패러/제트 행(예약번호 없이 메모에 짝 표식)도 같이 취소요청으로 올린다.
+                            if (r.orderNumber) {
+                                const { data: pairs } = await supabaseServer
+                                    .from('reservations').select('id, note')
+                                    .is('order_id', null)
+                                    .like('note', `%${comboPairTag(r.orderNumber)}%`)
+                                    .not('status', 'in', '("취소","취소요청")');
+                                for (const pair of pairs || []) {
+                                    await supabaseServer.from('reservations').update({
+                                        status: '취소요청',
+                                        cancel_requested_at: new Date().toISOString(),
+                                        is_admin_checked: false,
+                                        note: `${pair.note || ''} ${stamp}`.trim(),
+                                    }).eq('id', pair.id);
+                                }
+                            }
 
                             // 투어일과 무관하게 항상 알린다. 놓치면 빈 자리로 출항한다.
                             const sent = await sendDiscordUrgentAlert({

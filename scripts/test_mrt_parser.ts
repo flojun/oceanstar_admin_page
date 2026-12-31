@@ -131,3 +131,20 @@ assert.equal(comboConfirmed.reservation.pax, '2명');
 assert.equal(comboConfirmed.reservation.travelerName, '홍길동');
 
 console.log('OK — 상품명 속 "올인원" 을 인원 칸으로 읽지 않음');
+
+// ── 스노클링 한 행으로 끝나지 않는 상품 (실제 상품명·옵션명)
+import { classifyMrtProduct } from '../src/lib/mrtProductKind.ts';
+const COMBO = '[하와이 인기 액티비티를 한번에!] 거북이 스노클링+제트스키/패러세일링+왕복 픽업제공';
+const PKG = '[와이키키 픽업 포함*신혼여행/ 커플 추천] 하와이 스릴 끝판왕 패러세일링/제트스키 패키지';
+assert.deepEqual(classifyMrtProduct(COMBO, '콤보패키지B: 거북이 스노클링 + 패러 세일링'), { kind: 'combo', activity: '패러' });
+assert.deepEqual(classifyMrtProduct(COMBO, '콤보패키지A: 거북이 스노클링 + 제트스키'), { kind: 'combo', activity: '제트' });
+assert.deepEqual(classifyMrtProduct(COMBO, '콤보패키지A'), { kind: 'combo', activity: '제트' });
+assert.deepEqual(classifyMrtProduct(PKG, '[픽업 제공] 패러세일링'), { kind: 'package' });
+assert.deepEqual(classifyMrtProduct(PKG, '[픽업 제공] 제트스키'), { kind: 'package' });
+assert.deepEqual(classifyMrtProduct(PKG, '[픽업 제공] 패러세일링 + 제트스키'), { kind: 'package' });
+// 일반 스노클링·선셋·프라이빗은 그대로 한 행
+assert.deepEqual(classifyMrtProduct('[후기18000개·루프탑배·전용차량]거북이스노클링+5종해양+라면+인생샷 (옵션:선셋)', '성인, 거북이 스노클링+해양 액티비티'), { kind: 'normal' });
+assert.deepEqual(classifyMrtProduct('[선셋+와인+치즈보드+과일] 거북이스노클링 & 5종 해양 올인원 스페셜 콤보', '성인, [프리미엄, 스노클링과 선셋을 한번에!]'), { kind: 'normal' });
+assert.deepEqual(classifyMrtProduct('[우리끼리! 단독 투어!] 오션스타 거북이 스노클링 2시간 프라이빗 투어', '프라이빗 스노클링 투어 (1-10명)'), { kind: 'normal' });
+
+console.log('OK — 콤보(두 행) / 패러·제트 패키지(보류) / 일반 상품 판정');
