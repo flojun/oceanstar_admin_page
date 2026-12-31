@@ -96,6 +96,7 @@ export function checkMrtReservation(p: MRTParseResult, now = new Date()): string
         problems.push(`여행일 이상: "${r.tourDate}"`);
     }
     if ((p.type === 'pending' || p.type === 'confirmed') && !r.optionName) problems.push('옵션명을 못 읽음');
+    if (r.pax && !/^\d+\s*명$/.test(r.pax)) problems.push(`인원 이상: "${r.pax.slice(0, 40)}"`);
     return problems;
 }
 

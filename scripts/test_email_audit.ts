@@ -38,6 +38,13 @@ assert.deepEqual(checkMrtReservation({ type: 'pending', reservation: {
     tourDate: '2027-08-06', travelerName: '김지원' } }, now), []);
 assert.ok(checkMrtReservation({ type: 'confirmed', reservation: {
     orderNumber: 'EXP-2026', productName: '', optionName: '', tourDate: '2026-10-10', travelerName: '' } }, now).length >= 3);
+// 인원 칸에 글이 들어가면 잡는다 (상품명 "올인원" 의 '인원' 이 읽혀 "스페셜 콤보" 가 들어간 적이 있다)
+assert.deepEqual(checkMrtReservation({ type: 'confirmed', reservation: {
+    orderNumber: 'EXP-20261230-00015352', productName: '', optionName: '성인, [프리미엄, 스노클링과 선셋을 한번에!]',
+    tourDate: '2027-01-07', travelerName: '홍길동', pax: '스페셜 콤보' } }, now), ['인원 이상: "스페셜 콤보"']);
+assert.deepEqual(checkMrtReservation({ type: 'confirmed', reservation: {
+    orderNumber: 'EXP-20261230-00015352', productName: '', optionName: '성인, [프리미엄, 스노클링과 선셋을 한번에!]',
+    tourDate: '2027-01-07', travelerName: '홍길동', pax: '2명' } }, now), []);
 
 // 칸 이름은 줄 머리에 있어야 한다 — 제목 안의 "Free Pickup" 으로는 통과하지 않는다
 assert.deepEqual(missingLabels('<p>Waikiki: Turtle Canyon Snorkel, 6 Activities &amp; Free Pickup</p>', ['Pickup']), ['Pickup']);

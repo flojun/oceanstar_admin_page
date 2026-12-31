@@ -93,3 +93,41 @@ assert.equal(confirmed.reservation.travelerName, '최원철');
 assert.equal(confirmed.reservation.pax, '');
 
 console.log('OK — 마이리얼트립 새 양식/옛 양식 둘 다');
+
+// ── 2026-12 상품명 "…올인원 스페셜 콤보" : 인원 칸이 없는 확정대기 메일에서
+// '올인원' 의 '인원' 이 인원 칸으로 읽혀 인원에 "스페셜 콤보" 가 들어갔다. 칸 전체가 라벨일 때만 읽어야 한다.
+const comboPending = parseMyRealTripEmail(
+    `<table>
+     ${row('예약번호', 'EXP-20261230-00000000')}
+     ${row('상품명', '[선셋+와인+치즈보드+과일] 거북이스노클링 &amp; 5종 해양 올인원 스페셜 콤보')}
+     ${row('옵션명', ' 성인, [프리미엄, 스노클링과 선셋을 한번에!]')}
+     ${row('여행일', '2027-01-07 ~ 2027-01-07')}
+     ${row('여행자', '홍길동')}
+     </table>`,
+    '[확정대기] 2027-01-07 / [선셋+와인+치즈보드+과일] 거북이스노클링 & 5종 해양 올인원 스페셜 콤보 상품의 새로운 예약이 들어왔어요.',
+);
+assert.ok(comboPending, '올인원 콤보 확정대기 파싱 실패');
+assert.equal(comboPending.reservation.pax, '');   // "스페셜 콤보" 가 들어가면 안 된다
+assert.equal(comboPending.reservation.travelerName, '홍길동');
+assert.equal(comboPending.reservation.optionName, '성인, [프리미엄, 스노클링과 선셋을 한번에!]');
+assert.equal(comboPending.reservation.productName, '[선셋+와인+치즈보드+과일] 거북이스노클링 & 5종 해양 올인원 스페셜 콤보');
+
+// 같은 상품의 확정완료(새 양식)는 진짜 인원 칸을 읽는다
+const comboConfirmed = parseMyRealTripEmail(
+    `<table>
+     ${row('예약번호', 'EXP-20261230-00000000')}
+     ${row('상품명', '[선셋+와인+치즈보드+과일] 거북이스노클링 &amp; 5종 해양 올인원 스페셜 콤보')}
+     ${row('옵션명', ' 성인, [프리미엄, 스노클링과 선셋을 한번에!]')}
+     ${row('여행일', '2027-01-07 ~ 2027-01-07')}
+     ${row('예약자', '홍길동')}
+     ${row('예약자 영문 성, 이름', 'HONG, GILDONG')}
+     ${row('인원', '2명')}
+     ${row('여행자 영문 성, 이름', 'HONG, GILDONG<br>KIM, CHULSOO')}
+     </table>`,
+    '[확정완료] 2027-01-07 / [선셋+와인+치즈보드+과일] 거북이스노클링 & 5종 해양 올인원 스페셜 콤보 상품 예약이 확정되었습니다.',
+);
+assert.ok(comboConfirmed, '올인원 콤보 확정완료 파싱 실패');
+assert.equal(comboConfirmed.reservation.pax, '2명');
+assert.equal(comboConfirmed.reservation.travelerName, '홍길동');
+
+console.log('OK — 상품명 속 "올인원" 을 인원 칸으로 읽지 않음');

@@ -71,11 +71,15 @@ function stripHtml(html: string): string {
 /**
  * HTML 본문에서 "라벨: 값" 패턴으로 필드 추출
  * 마이리얼트립 이메일은 테이블 구조로 라벨-값 쌍을 표시
+ *
+ * 라벨은 **칸 전체가 그 라벨일 때만** 잡는다. 글자만 맞춰 찾으면 다른 글 속에서 걸린다:
+ * 상품명 "…해양 올인원 스페셜 콤보" 의 '인원' 이 인원 칸으로 읽혀 인원에 "스페셜 콤보" 가 들어갔다
+ * (2026-12, 인원 칸이 없는 확정대기 메일).
  */
 function extractField(html: string, fieldName: string): string | null {
     // 패턴 1: <td>라벨</td> ... <td>값</td> (테이블 구조)
     const tablePattern = new RegExp(
-        fieldName + '[\\s]*</(?:td|th|span|div|p|b|strong)>[\\s\\S]*?<(?:td|span|div|p)[^>]*>\\s*([\\s\\S]*?)\\s*</(?:td|span|div|p)>',
+        '>\\s*' + fieldName + '\\s*</(?:td|th|span|div|p|b|strong)>[\\s\\S]*?<(?:td|span|div|p)[^>]*>\\s*([\\s\\S]*?)\\s*</(?:td|span|div|p)>',
         'i'
     );
     let match = html.match(tablePattern);
@@ -83,8 +87,8 @@ function extractField(html: string, fieldName: string): string | null {
         return decodeHtmlEntities(stripHtml(match[1])).trim();
     }
 
-    // 패턴 2: 라벨 뒤에 오는 텍스트 (플레인 텍스트 fallback)
-    const plainPattern = new RegExp(fieldName + '[:\\s]+([^\\n<]+)', 'i');
+    // 패턴 2: 줄(또는 태그) 머리의 라벨 뒤에 오는 텍스트 (플레인 텍스트 fallback)
+    const plainPattern = new RegExp('(?:^|[>\\n])[ \\t]*' + fieldName + '[:\\s]+([^\\n<]+)', 'i');
     match = html.match(plainPattern);
     if (match) {
         return decodeHtmlEntities(match[1]).trim();
@@ -166,7 +170,9 @@ export function parseMyRealTripEmail(html: string, subject: string): MRTParseRes
         }
 
         // 인원 추출 (새 양식에만 있다). "2명"
-        const pax = extractField(html, '인원') || '';
+        // 숫자가 없으면 인원이 아니다. 엉뚱한 글이 들어가느니 비워 둔다(운영자가 채운다).
+        const rawPax = extractField(html, '인원') || '';
+        const pax = /\d/.test(rawPax) ? rawPax : '';
 
         // 옵션명 추출 (선택, 없으면 빈 문자열)
         const optionName = extractField(html, '옵션명') || '';
