@@ -230,6 +230,7 @@ export function ReservationModal({
                                 <DatePicker
                                     label="접수일"
                                     required
+                                    shortDate="receipt"
                                     value={formData.receipt_date}
                                     onChange={(val) => handleChange("receipt_date", val)}
                                 />
@@ -275,6 +276,7 @@ export function ReservationModal({
                                 <DatePicker
                                     label="예약일"
                                     required
+                                    shortDate="tour"
                                     value={formData.tour_date}
                                     onChange={(val) => handleChange("tour_date", val)}
                                 />

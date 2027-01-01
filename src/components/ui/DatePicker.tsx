@@ -2,15 +2,18 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from "lucide-react";
+import { formatDate, type ShortDateKind } from "@/lib/smartParser";
 
 interface DatePickerProps {
     value: string; // YYYY-MM-DD format
     onChange: (date: string) => void;
     label?: string;
     required?: boolean;
+    /** 주면 연도 없이 "1/20" 만 쳐도 연도를 채운다 */
+    shortDate?: ShortDateKind;
 }
 
-export function DatePicker({ value, onChange, label, required }: DatePickerProps) {
+export function DatePicker({ value, onChange, label, required, shortDate }: DatePickerProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [currentMonth, setCurrentMonth] = useState(new Date());
     const [inputValue, setInputValue] = useState("");
@@ -55,6 +58,7 @@ export function DatePicker({ value, onChange, label, required }: DatePickerProps
 
         // Remove extra spaces
         input = input.trim();
+        if (shortDate) input = formatDate(input, shortDate);
 
         // Try to parse various formats
         // Formats: M/D/YYYY, M.D.YYYY, M-D-YYYY, YYYY-MM-DD, etc.
