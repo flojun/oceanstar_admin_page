@@ -65,4 +65,7 @@ assert.ok(BOOKING_LABELS.waug.subject.test('[WAUG] New Booking Request (Order ID
 assert.deepEqual(missingLabels(waugHtml, BOOKING_LABELS.waug.labels), []);
 assert.deepEqual(checkOtaBooking({ ...base, platform: 'waug', orderId: '9181379', name: 'CHO SEONG HOON', pickupLocation: '리츠칼튼' }, now), []);
 
+// 칸 이름 둘 중 하나만 있으면 된다 (클룩 영문 이름 → 국문 이름)
+assert.deepEqual(missingLabels('<p>국문 이름: 철수</p>', ['영문 이름|국문 이름']), []);
+assert.deepEqual(missingLabels('<p>이름: 철수</p>', ['영문 이름|국문 이름']), ['영문 이름|국문 이름']);
 console.log('OK — 메일 형식 점검 규칙');

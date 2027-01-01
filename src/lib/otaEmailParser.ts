@@ -419,11 +419,17 @@ function parseKlook(text: string): ParsedFields | null {
     const tourDate = parseOtaDate(field(text, '요청 날짜'));
     if (!orderId || !tourDate) return null;
 
-    const first = clean(field(text, '영문 이름'));
-    const last = clean(field(text, '영문 성'));
+    // 2026-12 말부터 칸 이름이 '영문 성/이름' → '국문 성/이름' 으로 바뀌었다 (값은 영문일 때도, 한글일 때도 있다).
+    // 대표 예약자명은 "()" 로 비어 와서 성/이름을 못 읽으면 이름이 없어 메일 전체를 못 읽는다.
+    const first = clean(field(text, '영문 이름') || field(text, '국문 이름'));
+    const last = clean(field(text, '영문 성') || field(text, '국문 성'));
+    const hangul = /^[가-힣\s]+$/.test(`${last}${first}`);
     // 성/이름에 같은 값을 적어 보내는 손님이 있다. "조용진 조용진" 이 되지 않게 한 번 거른다.
-    const name = (first && first === last ? first : [first, last].filter(Boolean).join(' '))
-        || clean(field(text, '대표 예약자명'));
+    // 한글은 성+이름 붙여서("김철수"), 영문은 이름 성("GILDONG HONG").
+    const name = (first && first === last ? first
+        : hangul ? `${last}${first}`
+            : [first, last].filter(Boolean).join(' '))
+        || clean(field(text, '대표 예약자명')).replace(/^\(\s*\)$/, '');
 
     // 부분 취소 메일에는 '여행자' 가 없고 '취소된 수량' / '남은 수량' 으로 온다.
     // 이때 인원·옵션은 **남은 수량** 기준이어야 한다.

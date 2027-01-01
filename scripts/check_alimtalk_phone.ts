@@ -12,7 +12,7 @@ assert.deepEqual(toSolapiPhone('(808) 123-4567'), us);
 assert.deepEqual(toSolapiPhone('18081234567'), us);
 assert.equal(toSolapiPhone('kakao_id123'), null);
 // 클룩: 연락처 칸에 카톡 ID 와 번호가 같이 온다 → 번호로 보낸다
-assert.deepEqual(toSolapiPhone('카톡 : viomoon / 연락처 : +82-01025890896'), { country: '82', to: '01025890896' });
-assert.equal(toSolapiPhone('카톡 : viomoon'), null);
+assert.deepEqual(toSolapiPhone('카톡 : testkakao / 연락처 : +82-01012345678'), kr);
+assert.equal(toSolapiPhone('카톡 : testkakao'), null);
 assert.equal(toSolapiPhone('+81 90 1234 5678'), null);
 console.log('ok');

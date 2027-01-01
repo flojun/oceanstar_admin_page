@@ -18,7 +18,7 @@ export type AuditPlatform = OtaPlatform | 'myrealtrip';
  */
 export const BOOKING_LABELS: Record<AuditPlatform, { subject: RegExp; labels: string[] }> = {
     myrealtrip: { subject: /확정대기|확정완료/, labels: ['예약번호', '상품명', '옵션명', '여행일', '여행자'] },
-    klook: { subject: /예약내역 확정|예약 요청/, labels: ['예약 확인 ID', '요청 날짜', '여행자', '영문 이름', '숙박하시는 호텔 주소'] },
+    klook: { subject: /예약내역 확정|예약 요청/, labels: ['예약 확인 ID', '요청 날짜', '여행자', '영문 이름|국문 이름', '숙박하시는 호텔 주소'] },
     gyg: { subject: /^Booking - |New booking received/i, labels: ['Reference number', 'Date', 'Number of participants', 'Main customer', 'Pickup'] },
     viator: { subject: /^New Booking/i, labels: ['Booking Reference', 'Travel Date', 'Lead Traveler Name', 'Travelers', 'Tour Grade'] },
     yeogi: { subject: /확정/, labels: ['상품', '옵션', '총 인원', '이용일'] },
@@ -46,7 +46,8 @@ const OPTIONS = new Set(['1부', '2부', '3부', '']);
 /** 메일 본문에서 줄 머리로 찾지 못한 칸 이름들. */
 export function missingLabels(html: string, labels: string[]): string[] {
     const heads = htmlToText(html).split('\n').map((l) => l.replace(/^[\s・·•|\-]+/, '').trim());
-    return labels.filter((label) => !heads.some((l) => l.startsWith(label)));
+    // "영문 이름|국문 이름" 처럼 | 로 적은 칸은 둘 중 하나만 있으면 된다 (클룩이 2026-12 말 칸 이름을 바꿨다).
+    return labels.filter((label) => !label.split('|').some((alt) => heads.some((l) => l.startsWith(alt))));
 }
 
 /** 'YYYY-MM-DD' 가 실제 날짜이고 지난 3일 ~ 앞으로 2년 사이인가. */

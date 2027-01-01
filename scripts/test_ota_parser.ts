@@ -59,18 +59,55 @@ assert.equal(phonePartOf(klookNew.contact), '+82-01086175716');
 assert.equal(phonePartOf('카톡 : smllep'), '카톡 : smllep');   // 번호가 없으면 그대로 → 알림톡 안 감
 assert.equal(phonePartOf('010-1234-5678'), '010-1234-5678');
 
-// 실제 메일(VJB328586)은 호텔 질문과 답이 한 줄이다: "…카카오톡으로 안내 드립니다.: 힐튼 하와이안 빌리지".
+// 실제 메일은 호텔 질문과 답이 한 줄이다: "…카카오톡으로 안내 드립니다.: 힐튼 하와이안 빌리지".
 // 라벨을 글자로만 찾으면 이 줄이 먼저 걸려 호텔이 카톡 ID 로 들어갔다.
 const klookSameLine = parseOtaEmail(
     `<p>클룩에서 예약을 확정한 뒤 바우처를 발급했습니다.</p>${KLOOK_BODY.replace(
         /<tr><td>숙박하시는 호텔 주소를[\s\S]*?<\/tr>/,
         `${row('숙박하시는 호텔 주소를 적어주세요. 예약 확정 후 호텔에 따른 지정 픽업 장소를 카카오톡으로 안내 드립니다.', '힐튼 하와이안 빌리지')}`,
     )}`,
-    '[Klook] 클룩 예약내역 확정 - 한국어 가이드 - 하와이 거북이 스노클링 - 2026-12-26 -  - VJB328586',
+    '[Klook] 클룩 예약내역 확정 - 한국어 가이드 - 하와이 거북이 스노클링 - 2026-12-26 -  - TST000002',
     'Klook.com <noreply@klook.com>',
 );
 assert.ok(klookSameLine, 'klook 한 줄 호텔 파싱 실패');
 assert.ok(klookSameLine.contact.startsWith('카톡 : smllep /'), `호텔이 카톡으로 읽혔다: ${klookSameLine.contact}`);
+
+// 2026-12 말 양식: 이름 칸이 '국문 성 / 국문 이름' 으로 바뀌고 대표 예약자명은 "()" (실제 메일 양식, 이름·번호는 가명)
+const klookKor = (last: string, first: string, travelers: string, pkg = '거북이 스노클링 + 해양 액티비티') => parseOtaEmail(
+    `<p>클룩에서 예약을 확정한 뒤 바우처를 발급했습니다.</p><table>
+    ${row('패키지', pkg)}
+    ${row('예약 확인 ID', 'TST000001')}
+    ${row('요청 날짜', '2027-01-15')}
+    ${row('요청 시간', 'NA')}
+    ${row('대표 예약자명', '()')}
+    ${row('대표 예약자 이메일 주소', 'test@example.com')}
+    ${row('대표 예약자 핸드폰 번호', '82-01000000000')}
+    ${row('여행자', travelers)}
+    ${row('출발 장소', '호텔 근처 픽업 장소')}
+    ${row('숙박하시는 호텔 주소를 적어주세요. 예약 확정 후 호텔에 따른 지정 픽업 장소를 카카오톡으로 안내 드립니다.', '2005 Kalia Rd, Honolulu, HI 96815')}
+    ${row('국문 성', last)}
+    ${row('국문 이름', first)}
+    ${row('전화번호', '+82-01000000000')}
+    ${row('카카오톡', 'testkakao1')}
+    </table>`,
+    '[Klook] 클룩 예약내역 확정 - 한국어 가이드 - 하와이 거북이 스노클링 - 2027-01-15 -  - TST000001',
+    'Klook.com <operator@klook.com>',
+);
+const kor1 = klookKor('HONG', 'GILDONG', '5 x [📸 포토리뷰 특가] 성인(2부)');
+assert.ok(kor1, '국문 성/이름 양식을 못 읽음');
+assert.equal(kor1.name, 'GILDONG HONG');
+assert.equal(kor1.option, '2부');
+assert.equal(kor1.pax, '5명');
+assert.equal(kor1.contact, '카톡 : testkakao1 / 연락처 : +82-01000000000');
+const kor2 = klookKor('김', '철수', '5 x [📸 포토리뷰 특가] 성인(1부)');
+assert.ok(kor2);
+assert.equal(kor2.name, '김철수');
+assert.equal(kor2.option, '1부');
+const kor3 = klookKor('PARK', 'YOUNGHEE', '2 x 성인', '선셋 크루즈 + 거북이 스노클링 + 해양 액티비티');
+assert.ok(kor3);
+assert.equal(kor3.option, '3부');
+assert.equal(kor3.pax, '2명');
+console.log('OK — 클룩 국문 성/이름 양식 (대표 예약자명 빈 괄호)');
 
 // 취소 메일은 본문이 신규와 완전히 동일하다. 제목으로만 갈린다.
 const klookCancel = parseOtaEmail(
